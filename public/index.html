@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f6f7f8">
+  <title>호머치 HOMUCH — 집값 얼마지?</title>
+  <meta name="description" content="집값 얼마지? 호머치(HOMUCH). 국토교통부 아파트 실거래가로 우리 동네 집값 흐름을 살펴보세요.">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Noto+Sans+KR:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/households.css">
+  <link rel="stylesheet" href="/features.css">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="호머치 HOMUCH 홈"><span class="brand-icon">H</span><span class="brand-copy"><strong>호머치</strong><small>HOMUCH</small></span></a>
+      <div class="topbar-right"><span class="source-pill"><i></i> 국토교통부 실거래가</span><button id="mobileSearch" class="mobile-search" aria-label="검색 열기">⌕</button></div>
+    </header>
+
+    <main>
+      <section class="intro">
+        <p class="eyebrow">HOMUCH · APARTMENT TRANSACTION EXPLORER</p>
+        <h1>집값 얼마지?<br class="mobile-break"> 호머치</h1>
+        <p class="intro-copy">Home + How much. 신고된 실거래 내역으로 우리 동네 아파트의 흐름을 살펴보세요.</p>
+      </section>
+
+      <section class="search-panel" id="searchPanel" aria-label="실거래 검색">
+        <div class="search-topline"><div><span class="step-mark">01</span><span class="panel-title">지역과 기간</span></div><span class="subtle">최대 24개월 조회</span></div>
+        <form id="searchForm">
+          <div class="form-grid">
+            <label class="field"><span>시·도</span><select id="sido" required><option value="">시·도 선택</option></select></label>
+            <label class="field"><span>시·군·구</span><select id="sigungu" required disabled><option value="">시·군·구 선택</option></select></label>
+            <label class="field month-field"><span>시작월</span><input id="from" type="month" required></label>
+            <label class="field month-field"><span>종료월</span><input id="to" type="month" required></label>
+            <button class="search-button" type="submit"><span>거래 조회</span><span aria-hidden="true">↗</span></button>
+          </div>
+          <div class="quick-period"><span>빠른 기간</span><button type="button" data-months="6">최근 6개월</button><button type="button" data-months="12">최근 1년</button><button type="button" data-months="24">최근 2년</button></div>
+        </form>
+      </section>
+
+      <div id="notice" class="notice hidden" role="status"></div>
+      <div id="loading" class="loading hidden"><span class="spinner"></span><span>거래 내역을 모으고 있어요</span><small>선택한 월별 자료를 확인합니다. 잠시만 기다려 주세요.</small></div>
+
+      <section id="results" class="results hidden">
+        <div class="results-heading"><div><p class="eyebrow">YOUR SEARCH</p><h2 id="resultTitle">거래 내역</h2></div><div class="updated"><span class="live-dot"></span><span id="updatedAt">마지막 확인 —</span><button id="refresh" title="다시 조회" aria-label="다시 조회">↻</button></div></div>
+        <div class="summary-grid">
+          <article class="summary-card"><span class="summary-label">검색된 거래</span><div class="summary-value"><strong id="totalCount">—</strong><span>건</span></div><small>해제 거래 포함 전체 신고 건수</small></article>
+          <article class="summary-card accent-card"><span class="summary-label">선택 단지 평균</span><div class="summary-value"><strong id="avgPrice">—</strong><span>만원</span></div><small id="avgCaption">유효 거래 기준</small></article>
+          <article class="summary-card"><span class="summary-label">선택 단지 거래</span><div class="summary-value"><strong id="complexCount">—</strong><span>건</span></div><small id="complexCaption">해제 거래 제외</small></article>
+          <article class="summary-card price-per-pyeong-card"><span class="summary-label">평균 평당가</span><div class="summary-value"><strong id="avgPyeongPrice">—</strong><span>만원/평</span></div><small id="pyeongCaption">전용면적 기준 · 해제 제외</small></article>
+        </div>
+
+        <div class="explorer-grid">
+          <aside class="complex-panel card">
+            <div class="card-heading"><div><span class="step-mark">02</span><h3>단지 선택</h3></div><span id="complexTotal" class="count-chip">0</span></div>
+            <label class="complex-search"><span aria-hidden="true">⌕</span><input id="complexQuery" type="search" placeholder="단지명 검색"></label>
+            <div id="householdNotice" class="household-notice hidden"></div>
+            <div id="complexList" class="complex-list"></div>
+          </aside>
+
+          <div class="analysis-column">
+            <section class="card trend-card">
+              <div class="card-heading trend-heading"><div><span class="step-mark">03</span><div><h3>거래 흐름</h3><p id="selectedAddress">단지를 선택하면 월별 흐름을 볼 수 있어요.</p></div></div><label class="area-select"><span>전용면적</span><select id="areaSelect" disabled><option value="all">전체 면적</option></select></label></div>
+              <div class="legend"><span><i class="legend-bar"></i>거래 건수</span><span><i class="legend-line"></i>월 평균 거래가</span><span id="chartAreaLabel" class="legend-filter"></span></div>
+              <div id="chart" class="chart-empty">단지를 선택하면 거래 추이가 표시됩니다.</div>
+              <div class="chart-foot"><span>계약월 기준 · 신고된 실거래가</span><span id="chartCount">—</span></div>
+            </section>
+            <section class="card transactions-card">
+              <div class="card-heading table-heading"><div><span class="step-mark">04</span><div><h3>거래 내역</h3><p id="tableCaption">전체 지역 거래를 단지별로 살펴보세요.</p></div></div><div class="table-controls"><label class="checkbox-control"><input id="showCanceled" type="checkbox"><span class="checkmark"></span><span>해제 거래 포함</span></label><label class="sort-control"><span>정렬</span><select id="sort"><option value="date-desc">최신순</option><option value="date-asc">오래된순</option><option value="price-desc">높은 금액순</option><option value="price-asc">낮은 금액순</option></select></label></div></div>
+              <div class="table-wrap"><table><thead><tr><th>계약일</th><th>단지 · 위치</th><th>거래금액 · 변동</th><th>평당가</th><th>전용면적</th><th>층</th><th>준공</th><th>거래유형</th></tr></thead><tbody id="tableBody"></tbody></table></div>
+              <div id="tableEmpty" class="table-empty hidden">표시할 거래 내역이 없습니다.</div>
+              <div class="table-bottom"><span id="pageLabel">—</span><div><button id="prevPage" aria-label="이전 페이지">←</button><span id="pageNumber">1</span><button id="nextPage" aria-label="다음 페이지">→</button></div></div>
+            </section>
+          </div>
+        </div>
+      </section>
+
+      <section id="welcome" class="welcome"><div class="welcome-orbit"><span class="orbit-house">⌂</span><i class="spark spark-one">✳</i><i class="spark spark-two">·</i></div><h2>우리 동네의 거래를<br>한눈에 살펴보세요.</h2><p>지역과 계약 기간을 선택해 조회하면<br>단지별 가격 흐름과 상세 내역을 확인할 수 있어요.</p><div class="welcome-hint"><span>↖</span> 위에서 지역을 선택해 시작하세요</div></section>
+    </main>
+
+    <footer><div class="footer-main"><div class="footer-brand"><span class="brand-icon small">H</span><strong>호머치 <small>HOMUCH</small></strong></div><p>집값 얼마지? 호머치 (Home + How much)</p><a href="https://www.data.go.kr/data/15126469/openapi.do" target="_blank" rel="noreferrer">데이터 출처: 국토교통부 · 공공데이터포털 <span>↗</span></a></div><div class="disclaimer"><span>안내</span><p>표시 가격은 신고된 실거래가 집계이며 현재 매물 호가나 감정평가액이 아닙니다. 신고 정정 및 해제 반영 시점에 따라 자료가 달라질 수 있습니다. 개인정보 보호를 위해 층 정보만 제공되며, 동 정보는 소유권 이전등기가 완료된 거래에 한해 공개됩니다. 해제된 거래는 별도 표시하며 기본 차트 통계에서 제외합니다.</p></div><div class="footer-bottom"><span>자료 제공: 국토교통부 아파트 매매 실거래가</span><span>금액 단위: 만원 · 면적 단위: ㎡</span></div></footer>
+  </div>
+  <script src="/app.js" defer></script>
+</body>
+</html>

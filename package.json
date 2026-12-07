@@ -1,0 +1,8 @@
+{
+  "name": "apartment-transaction-explorer",
+  "version": "1.0.0",
+  "private": true,
+  "description": "국토교통부 아파트 매매 실거래가 조회 서비스",
+  "scripts": { "start": "node server.js" },
+  "engines": { "node": ">=20" }
+}

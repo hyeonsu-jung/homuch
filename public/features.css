@@ -1,0 +1,10 @@
+.amount-main{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.record-badge{display:inline-flex;align-items:center;padding:3px 5px;border-radius:4px;font-size:8px;line-height:1.2;font-weight:600}
+.record-badge.high{background:#fff0e9;color:#bc5f3e}.record-badge.low{background:#edf3ff;color:#5375ac}
+.trade-change{display:block;margin-top:4px;font-size:8px;font-weight:500;white-space:nowrap}
+.trade-change.up{color:#c26042}.trade-change.down{color:#5076ad}.trade-change.flat{color:#788681}
+.per-pyeong{font-weight:600;color:#3c4e48;white-space:nowrap}
+.per-pyeong small{display:block;margin-top:3px;font-size:8px;font-weight:400;color:#929d98}
+.table-wrap table{min-width:790px}
+@media(max-width:980px){.summary-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:680px){.table-wrap table{min-width:790px}}
