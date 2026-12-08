@@ -54,6 +54,8 @@ function updateComplexPageMeta(complex){
 }
 
 async function init() {
+  const dashboard=$('.dashboard-grid'),notice=$('#notice'),loading=$('#loading'),results=$('#results');
+  if(dashboard&&notice&&loading&&results){dashboard.before(notice,loading,results);}
   setDefaultMonths(6);
   try {
     const response = await fetch('/regions.json',{cache:'no-store',headers:{Accept:'application/json'}});
@@ -255,7 +257,7 @@ async function search(event, refresh=false) {
   const diff=(Number(to.slice(0,4))-Number(from.slice(0,4)))*12 + Number(to.slice(5))-Number(from.slice(5))+1;
   if(diff>24){showNotice('한 번에 조회할 수 있는 기간은 최대 24개월입니다.');return;}
   const requestedMonths=monthRange(from,to),chunks=splitMonthRange(requestedMonths);
-  state.lastQuery={code,from,to}; clearNotice(); $('#results').classList.add('hidden'); $('#welcome').classList.add('hidden'); $('#loading').classList.remove('hidden','loading-inline');
+  state.lastQuery={code,from,to}; clearNotice(); $('#results').classList.add('hidden'); $('#welcome').classList.add('hidden'); $('#loading').classList.remove('hidden','loading-inline');$('#loading').scrollIntoView({behavior:'smooth',block:'start'});
   state.items=[];state.rentItems=[];state.rentLoaded=false;state.rentPromise=null;state.view='sale';state.legalDong='all';state.householdInfo=null;state.selectedKey='';state.area='all';state.page=1;state.newTradeCutoff='';state.newTradeIds=null;
   $('#complexQuery').value='';$('#legalDongFilter').value='all';$('#showCanceled').checked=false;$('#sort').value='date-desc';
   $('#loadingTitle').textContent=`전체 ${requestedMonths.length}개월 거래 조회 중`;
@@ -277,7 +279,7 @@ async function search(event, refresh=false) {
       state.householdInfo=data.householdInfo||state.householdInfo;
       updateFavoriteNewCounts();
       $('#loadingDetail').textContent=`조회 범위 ${from}~${to} · ${loadedMonths}/${requestedMonths.length}개월 완료 · 거래 ${formatNumber(mergedItems.length)}건 표시`;
-      buildComplexes();renderResults();displayed=true;$('#loading').classList.add('loading-inline');
+      buildComplexes();renderResults();if(!displayed)$('#results').scrollIntoView({behavior:'smooth',block:'start'});displayed=true;$('#loading').classList.add('loading-inline');
     }
     if(!mergedItems.length)showNotice('선택한 지역과 기간에는 확인된 거래가 없습니다. 다른 기간을 선택해 보세요.',true);
   } catch(error) {
@@ -377,7 +379,7 @@ function renderComplexes() {
   householdNotice.classList.toggle('authorization-required',state.householdInfo?.status==='authorization-required');
   if(state.householdInfo?.status==='authorization-required') householdNotice.innerHTML='세대수 표시를 사용하려면 공공데이터포털에서 <a href="https://www.data.go.kr/data/15057332/openapi.do" target="_blank" rel="noreferrer">공동주택 단지 목록</a> 및 <a href="https://www.data.go.kr/data/15058453/openapi.do" target="_blank" rel="noreferrer">공동주택 기본 정보</a> API 활용 신청이 필요합니다.';
   else householdNotice.textContent=state.householdInfo?.message||'';
-  $('#complexList').innerHTML=shown.length ? shown.map(c=>{const count=state.view==='rent'?c.rentItems.length:c.items.length,householdBadge=Number.isFinite(c.households)?`<span class="household-count">${formatNumber(c.households)}세대</span>`:'';return `<button class="complex-option ${c.key===state.selectedKey?'active':''}" data-key="${escapeHtml(c.key)}"><strong><span class="complex-name">${escapeHtml(c.name)}</span>${householdBadge}</strong><small><span class="complex-location">${escapeHtml([c.dong,c.jibun&&`${c.jibun}번지`].filter(Boolean).join(' · ')||'위치 정보 미제공')}</span><span class="option-count">${count}건</span></small></button>`}).join('') : '<div class="list-empty">검색된 단지가 없습니다.</div>';
+  $('#complexList').innerHTML=shown.length ? shown.map(c=>{const count=state.view==='rent'?c.rentItems.length:c.items.length,householdBadge=Number.isFinite(c.households)&&c.households>0?`<span class="household-count">${formatNumber(c.households)}세대</span>`:'';return `<button class="complex-option ${c.key===state.selectedKey?'active':''}" data-key="${escapeHtml(c.key)}"><strong><span class="complex-name">${escapeHtml(c.name)}</span>${householdBadge}</strong><small><span class="complex-location">${escapeHtml([c.dong,c.jibun&&`${c.jibun}번지`].filter(Boolean).join(' · ')||'위치 정보 미제공')}</span><span class="option-count">${count}건</span></small></button>`}).join('') : '<div class="list-empty">검색된 단지가 없습니다.</div>';
   $('#complexList').querySelectorAll('[data-key]').forEach(button=>button.addEventListener('click',()=>{const complex=state.complexes.find(item=>item.key===button.dataset.key);if(complex){state.newTradeCutoff='';state.newTradeIds=null;recordRecent(complex);history.pushState({},'',complexSeoUrl(state.region,complex));updateComplexPageMeta(complex);}state.mobileComplexCollapsed=true;state.complexListExpanded=false;selectComplex(button.dataset.key);}));
 }
 function matchesArea(area){
@@ -513,7 +515,7 @@ function renderTradeCard(t){
     const badges=`${t.periodHigh?'<span class="record-badge high">신고가</span>':''}${t.periodLow?'<span class="record-badge low">신저가</span>':''}`;
     const change=t.changeManwon==null?'':`<span class="trade-change ${t.changeManwon>0?'up':t.changeManwon<0?'down':'flat'}">직전 거래 대비 ${signedAmount(t.changeManwon)}${t.changePercent==null?'':` (${t.changePercent>0?'+':''}${t.changePercent.toFixed(1)}%)`}</span>`;
     const matched=findComparableJeonse(t,state.rentItems),ratio=matched&&t.amountManwon?matched.item.depositManwon/t.amountManwon*100:null;
-    return `<article class="trade-card"><div class="trade-card-top"><div class="trade-card-name"><strong>${name}</strong><small>${location}</small></div><div class="trade-card-price"><button class="buyer-cost-trigger" type="button" data-cost-price="${Number(t.amountManwon)||0}" data-cost-name="${name}" title="매수 비용 계산">${escapeHtml(won(t.amountManwon))}</button>${t.canceled?'<span class="cancel-badge">해제</span>':''}</div></div><div class="trade-card-badges">${badges}${change}</div><div class="trade-card-meta"><span>${escapeHtml(t.date)}</span><span>${area}</span><span>${floor}</span><span>${pyeong===null?'평당가 미상':`${formatNumber(Math.round(pyeong))}만원/평`}</span>${Number.isFinite(ratio)?`<span>전세가율 ${ratio.toFixed(1)}%</span>`:''}</div></article>`;
+    return `<article class="trade-card"><div class="trade-card-top"><div class="trade-card-name"><strong>${name}</strong><small>${location}</small></div><div class="trade-card-price"><button class="buyer-cost-trigger" type="button" data-cost-price="${Number(t.amountManwon)||0}" data-cost-name="${name}" title="매수 비용 계산">${escapeHtml(won(t.amountManwon))}</button><small class="buyer-cost-hint">ⓘ 비용 계산</small>${t.canceled?'<span class="cancel-badge">해제</span>':''}</div></div><div class="trade-card-badges">${badges}${change}</div><div class="trade-card-meta"><span>${escapeHtml(t.date)}</span><span>${area}</span><span>${floor}</span><span>${pyeong===null?'평당가 미상':`${formatNumber(Math.round(pyeong))}만원/평`}</span>${Number.isFinite(ratio)?`<span>전세가율 ${ratio.toFixed(1)}%</span>`:''}</div></article>`;
   }
   const rent=Number(t.monthlyManwon)>0?`월 ${formatNumber(t.monthlyManwon)}만원`:'전세';
   return `<article class="trade-card"><div class="trade-card-top"><div class="trade-card-name"><strong>${name}</strong><small>${location}</small></div><div class="trade-card-price">${escapeHtml(won(t.depositManwon))}${t.canceled?'<span class="cancel-badge">해제</span>':''}</div></div><div class="trade-card-badges"><span class="trade-kind">${rent}</span>${t.contractType?`<span class="trade-kind">${escapeHtml(t.contractType)}</span>`:''}</div><div class="trade-card-meta"><span>${escapeHtml(t.date)}</span><span>${area}</span><span>${floor}</span><span>${escapeHtml(t.contractPeriod||'기간 미상')}</span><span>갱신 ${escapeHtml(t.renewalRight||'정보 없음')}</span></div></article>`;
@@ -534,8 +536,8 @@ function renderTable() {
       const badges=`${t.periodHigh?'<span class="record-badge high">조회기간 신고가</span>':''}${t.periodLow?'<span class="record-badge low">조회기간 신저가</span>':''}`;
       const change=t.changeManwon==null?'':`<small class="trade-change ${t.changeManwon>0?'up':t.changeManwon<0?'down':'flat'}">직전 거래 대비 ${signedAmount(t.changeManwon)}${t.changePercent==null?'':` (${t.changePercent>0?'+':''}${t.changePercent.toFixed(1)}%)`}</small>`;
       const price=pricePerPyeong(t),matched=findComparableJeonse(t,state.rentItems),ratio=matched&&t.amountManwon?matched.item.depositManwon/t.amountManwon*100:null;
-      const rentCell=Number.isFinite(ratio)?`${ratio.toFixed(1)}%<small>전세 ${formatNumber(matched.item.depositManwon)}만원</small>`:state.rentLoaded?'—':'미조회';
-      return `<tr><td>${escapeHtml(t.date)}${t.canceled?'<span class="cancel-badge">해제</span>':''}</td><td class="apt-cell"><strong>${escapeHtml(t.apartment||'(단지명 미제공)')}</strong><small>${escapeHtml([t.dong,t.jibun&&`${t.jibun}번지`].filter(Boolean).join(' · ')||'위치 정보 미제공')}</small></td><td class="amount"><div class="amount-main"><button class="buyer-cost-trigger" type="button" data-cost-price="${Number(t.amountManwon)||0}" data-cost-name="${escapeHtml(t.apartment||'아파트')}" title="매수 비용 계산">${escapeHtml(won(t.amountManwon))}</button>${badges}</div>${change}</td><td class="per-pyeong">${price===null?'—':`${formatNumber(Math.round(price))}<small>만원/평</small>`}</td><td class="jeonse-cell">${rentCell}</td><td>${t.area?`${t.area.toFixed(2)}㎡`:'—'}</td><td>${escapeHtml(t.floor||'—')}${t.dongNumber?`<small> · ${escapeHtml(t.dongNumber)}동</small>`:''}</td><td>${escapeHtml(t.buildYear||'—')}</td><td>${escapeHtml(t.type||'—')}${t.canceled&&t.cancelDate?`<small> · 해제 ${escapeHtml(t.cancelDate)}</small>`:''}</td></tr>`;
+      const rentCell=Number.isFinite(ratio)?`${ratio.toFixed(1)}%<small>전세 ${formatNumber(matched.item.depositManwon)}만원</small>`:'—';
+      return `<tr><td>${escapeHtml(t.date)}${t.canceled?'<span class="cancel-badge">해제</span>':''}</td><td class="apt-cell"><strong>${escapeHtml(t.apartment||'(단지명 미제공)')}</strong><small>${escapeHtml([t.dong,t.jibun&&`${t.jibun}번지`].filter(Boolean).join(' · ')||'위치 정보 미제공')}</small></td><td class="amount"><div class="amount-main"><button class="buyer-cost-trigger" type="button" data-cost-price="${Number(t.amountManwon)||0}" data-cost-name="${escapeHtml(t.apartment||'아파트')}" title="매수 비용 계산">${escapeHtml(won(t.amountManwon))}</button><small class="buyer-cost-hint">ⓘ 비용 계산</small>${badges}</div>${change}</td><td class="per-pyeong">${price===null?'—':`${formatNumber(Math.round(price))}<small>만원/평</small>`}</td><td class="jeonse-cell">${rentCell}</td><td>${t.area?`${t.area.toFixed(2)}㎡`:'—'}</td><td>${escapeHtml(t.floor||'—')}${t.dongNumber?`<small> · ${escapeHtml(t.dongNumber)}동</small>`:''}</td><td>${escapeHtml(t.buildYear||'—')}</td><td>${escapeHtml(t.type||'—')}${t.canceled&&t.cancelDate?`<small> · 해제 ${escapeHtml(t.cancelDate)}</small>`:''}</td></tr>`;
     }).join('');
   }else{
     $('#tableHead').innerHTML='<tr><th>계약일</th><th>단지 · 위치</th><th>보증금</th><th>월세</th><th>전용면적</th><th>층</th><th>계약기간</th><th>계약 구분</th><th>갱신요구권</th></tr>';

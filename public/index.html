@@ -116,13 +116,13 @@
 
           <div class="analysis-column">
             <section class="card trend-card">
-              <div class="card-heading trend-heading"><div><span class="step-mark">03</span><div><h3>거래 흐름</h3><p id="selectedAddress">단지를 선택하면 월별 흐름을 볼 수 있어요.</p></div></div><label class="area-select"><span>평형대 묶음</span><select id="areaSelect" disabled><option value="all">전체 면적</option></select></label></div>
+              <div class="card-heading trend-heading"><div><div><h3>거래 흐름</h3><p id="selectedAddress">단지를 선택하면 월별 흐름을 볼 수 있어요.</p></div></div><label class="area-select"><span>평형대 묶음</span><select id="areaSelect" disabled><option value="all">전체 면적</option></select></label></div>
               <div class="legend"><span><i class="legend-bar"></i>거래 건수</span><span><i class="legend-line"></i>월 평균 거래가</span><span id="chartAreaLabel" class="legend-filter"></span></div>
               <div id="chart" class="chart-empty">단지를 선택하면 거래 추이가 표시됩니다.</div>
               <div class="chart-foot"><span>계약월 기준 · 신고된 실거래가</span><span id="chartCount">—</span></div>
             </section>
             <section class="card transactions-card">
-              <div class="card-heading table-heading"><div><span class="step-mark">04</span><div><h3>거래 내역</h3><p id="tableCaption">전체 지역 거래를 단지별로 살펴보세요.</p></div></div><div class="table-controls"><div class="transaction-tabs" role="tablist" aria-label="거래 종류"><button id="saleView" class="active" type="button" role="tab" aria-selected="true">매매</button><button id="rentView" type="button" role="tab" aria-selected="false">전월세</button></div><label class="checkbox-control"><input id="showCanceled" type="checkbox"><span class="checkmark"></span><span>해제 거래 포함</span></label><label class="sort-control"><span>정렬</span><select id="sort"><option value="date-desc">최신순</option><option value="date-asc">오래된순</option><option value="price-desc">높은 금액순</option><option value="price-asc">낮은 금액순</option></select></label></div></div>
+              <div class="card-heading table-heading"><div><div><h3>거래 내역</h3><p id="tableCaption">전체 지역 거래를 단지별로 살펴보세요.</p></div></div><div class="table-controls"><div class="transaction-tabs" role="tablist" aria-label="거래 종류"><button id="saleView" class="active" type="button" role="tab" aria-selected="true">매매</button><button id="rentView" type="button" role="tab" aria-selected="false">전월세</button></div><label class="checkbox-control"><input id="showCanceled" type="checkbox"><span class="checkmark"></span><span>해제 거래 포함</span></label><label class="sort-control"><span>정렬</span><select id="sort"><option value="date-desc">최신순</option><option value="date-asc">오래된순</option><option value="price-desc">높은 금액순</option><option value="price-asc">낮은 금액순</option></select></label></div></div>
               <div id="rentStatus" class="rent-status hidden" role="status"></div>
               <div class="table-wrap"><table><thead id="tableHead"></thead><tbody id="tableBody"></tbody></table></div>
               <div id="tableCards" class="mobile-trade-cards"></div>

@@ -13,3 +13,18 @@ body{background:#FAFAF8;color:#1A1A19;font-family:'Pretendard','Noto Sans KR',-a
 .brand-icon{color:#D95D39!important}.brand-icon svg{fill:#D95D39}.search-panel .quick-period{margin-bottom:1px}
 @media(max-width:980px){.dashboard-grid{grid-template-columns:minmax(280px,.9fr) minmax(0,1.1fr);gap:14px}.dashboard-grid>.card{padding:21px 18px}.search-panel{border-radius:22px}.form-grid{grid-template-columns:1fr 1fr 1fr 1fr}.search-button{grid-column:1/-1}.ranking-item{grid-template-columns:34px minmax(0,1fr) auto}}
 @media(max-width:680px){.intro{padding:32px 0 17px}.intro h1{font-size:29px;line-height:1.28}.intro-copy{font-size:13px}.search-panel{margin-bottom:16px;padding:15px 14px 12px;border-radius:20px}.search-topline{margin:0 2px 12px}.search-topline .panel-title{font-size:13px}.form-grid{grid-template-columns:1fr;gap:8px}.field{padding:0}.field select,.field input{height:44px;background:#FAFAF8;font-size:16px}.search-button{grid-column:1/-1;height:46px}.quick-period{justify-content:flex-start;flex-wrap:wrap;margin-top:9px;font-size:11px}.quick-period button{min-height:32px;font-size:11px}.dashboard-grid{grid-template-columns:1fr;gap:13px;margin-bottom:20px}.dashboard-grid>.card{padding:19px 16px;border-radius:18px}.ranking-heading h2{font-size:18px}.ranking-panel .ranking-tabs{margin:14px 0 7px}.ranking-tabs button{min-height:38px;padding:0 7px;font-size:11px}.ranking-item{grid-template-columns:34px minmax(0,1fr) auto;min-height:64px;padding:10px 2px}.ranking-number{font-size:15px}.ranking-main strong{font-size:13px}.ranking-main small{font-size:10px}.ranking-value{font-size:14px}.preview-head{gap:9px}.preview-copy h2{font-size:18px}.preview-copy h2 span{font-size:14px}.preview-price{font-size:28px}.preview-actions{gap:6px}.preview-save{min-height:34px;padding:0 10px;font-size:11px}.preview-details{font-size:10px}.preview-chart-heading{margin-top:17px}.preview-chart{min-height:175px}.preview-trend-svg{min-height:165px}.preview-axis{font-size:10px}.preview-chart-foot{font-size:9px}.preview-panel .saved-section{padding:10px 0 0}.preview-panel .saved-toolbar{flex-wrap:wrap}.preview-panel .saved-tabs{margin-left:auto}}
+
+@media(max-width:680px){
+  .form-grid{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px 7px}
+  .form-grid .field{min-width:0}
+  .form-grid .search-button{grid-column:1/-1}
+  .search-panel .quick-period{gap:8px;margin-top:6px}
+  .search-panel .quick-period button{min-height:28px;padding:0 4px}
+  .results{scroll-margin-top:12px}
+  .loading{scroll-margin-top:12px}
+  .buyer-cost-hint{font-size:9px!important;white-space:nowrap}
+  .amount-main{align-items:center;gap:5px}
+}
+.buyer-cost-hint{display:inline-block;margin-left:5px;color:#8a817b;font-size:10px;font-weight:500;white-space:nowrap}
+.trade-card-price .buyer-cost-hint{display:block;margin:2px 0 0;text-align:right}
+.results{scroll-margin-top:18px}.loading{scroll-margin-top:18px}
