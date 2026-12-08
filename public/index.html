@@ -15,6 +15,7 @@
   <link rel="stylesheet" href="/features.css">
   <link rel="stylesheet" href="/lease.css">
   <link rel="stylesheet" href="/mobile.css">
+  <link rel="stylesheet" href="/growth.css">
 </head>
 <body>
   <div class="app-shell">
@@ -28,6 +29,19 @@
         <p class="eyebrow">HOMUCH · APARTMENT TRANSACTION EXPLORER</p>
         <h1>집값 얼마지?<br class="mobile-break"> 호머치</h1>
         <p class="intro-copy">Home + How much. 신고된 실거래 내역으로 우리 동네 아파트의 흐름을 살펴보세요.</p>
+      </section>
+
+      <section id="seoLanding" class="seo-landing hidden"></section>
+
+      <section id="rankingPanel" class="ranking-panel card" aria-labelledby="rankingTitle">
+        <div class="ranking-heading"><div><p class="eyebrow">THIS WEEK</p><h2 id="rankingTitle">이번 주 아파트 흐름</h2><p>서울·수도권·광역시 주요 11개 구의 최근 7일 신고 자료입니다.</p></div><span id="rankingUpdated" class="subtle">랭킹 준비 중</span></div>
+        <div class="ranking-tabs" role="tablist" aria-label="주간 단지 랭킹"><button type="button" data-ranking="high" class="active">신고가</button><button type="button" data-ranking="low">신저가</button><button type="button" data-ranking="drop">급락</button><button type="button" data-ranking="volume">거래량</button></div>
+        <div id="rankingList" class="ranking-list" aria-live="polite"><p class="ranking-empty">주간 집계를 불러오고 있습니다.</p></div>
+      </section>
+
+      <section id="savedSection" class="saved-section card hidden" aria-labelledby="savedTitle">
+        <div class="saved-heading"><div><p class="eyebrow">YOUR HOMUCH</p><h2 id="savedTitle">관심 단지와 최근 본 단지</h2></div></div>
+        <div class="saved-columns"><div><h3>관심 단지</h3><div id="favoriteList" class="saved-list"></div></div><div><h3>최근 본 단지</h3><div id="recentList" class="saved-list"></div></div></div>
       </section>
 
       <section class="search-panel" id="searchPanel" aria-label="실거래 검색">
@@ -62,6 +76,7 @@
         <div class="explorer-grid">
           <aside id="complexPanel" class="complex-panel card">
             <div class="card-heading"><div><span class="step-mark">02</span><h3>단지 선택</h3></div><span id="complexTotal" class="count-chip">0</span></div>
+            <button id="favoriteToggle" class="favorite-toggle hidden" type="button" aria-pressed="false">☆ 관심 단지에 저장</button>
             <button id="complexSelectionSummary" class="complex-selection-summary" type="button" aria-expanded="true"><span id="complexSelectionName">단지를 선택해 주세요</span><span>변경⌄</span></button>
             <label class="complex-search"><span aria-hidden="true">⌕</span><input id="complexQuery" type="search" placeholder="단지명 검색"></label>
             <div id="householdNotice" class="household-notice hidden"></div>
@@ -87,6 +102,24 @@
           </div>
         </div>
       </section>
+
+      <dialog id="buyerCostDialog" class="buyer-cost-dialog" aria-labelledby="buyerCostTitle">
+        <form method="dialog" class="buyer-cost-shell">
+          <button class="dialog-close" value="close" aria-label="닫기">×</button>
+          <p class="eyebrow">BUYER COST ESTIMATE</p><h2 id="buyerCostTitle">매수 비용 계산기</h2>
+          <p id="buyerCostComplex" class="buyer-cost-subtitle">실거래가를 기준으로 예상 비용을 계산합니다.</p>
+          <label>매매가 <span class="money-input"><input id="costPrice" type="number" min="0" step="100" inputmode="numeric"><span>만원</span></span></label>
+          <div class="cost-input-grid">
+            <label>LTV <select id="costLtv"><option value="0.4">40%</option><option value="0.5">50%</option><option value="0.6" selected>60%</option><option value="0.7">70%</option><option value="0.8">80%</option></select></label>
+            <label>금리(연) <span class="suffix-input"><input id="costRate" type="number" min="0" max="30" step="0.1" value="4.0"><span>%</span></span></label>
+            <label>상환기간 <select id="costTerm"><option value="20">20년</option><option value="30" selected>30년</option><option value="40">40년</option></select></label>
+            <label>중개요율 <span class="suffix-input"><input id="costBrokerRate" type="number" min="0" max="2" step="0.01" value="0.4"><span>%</span></span></label>
+          </div>
+          <div class="cost-results"><div><span>취득세 추정</span><strong id="costTax">—</strong></div><div><span>중개보수 추정</span><strong id="costBroker">—</strong></div><div><span>예상 대출액</span><strong id="costLoan">—</strong></div><div class="cost-highlight"><span>월 원리금(원리금균등)</span><strong id="costMonthly">—</strong></div><div><span>초기 필요 현금 추정</span><strong id="costCash">—</strong></div></div>
+          <p class="cost-disclaimer">일반 1주택 표준 취득세율 기준의 참고 계산입니다. 다주택·법인·감면·지역별 중과, 농어촌특별세 등은 반영하지 않았습니다. 중개보수율은 지역별 상한요율에 맞게 조정하세요. 대출 가능액은 금융기관 심사 결과와 다를 수 있습니다.</p>
+          <button class="cost-done" value="close">닫기</button>
+        </form>
+      </dialog>
 
       <section id="welcome" class="welcome"><div class="welcome-orbit"><span class="orbit-house">⌂</span><i class="spark spark-one">✳</i><i class="spark spark-two">·</i></div><h2>우리 동네의 거래를<br>한눈에 살펴보세요.</h2><p>지역과 계약 기간을 선택해 조회하면<br>단지별 가격 흐름과 상세 내역을 확인할 수 있어요.</p><div class="welcome-hint"><span>↖</span> 위에서 지역을 선택해 시작하세요</div></section>
     </main>

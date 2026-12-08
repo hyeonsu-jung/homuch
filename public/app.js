@@ -8,12 +8,33 @@ const AREA_GROUPS = [
   {id:'30p',label:'전용 30평대 (99–132㎡)',min:99.17,max:132.23},
   {id:'30pplus',label:'전용 30평 이상 (99㎡+)',min:99.17,max:Infinity}
 ];
-const state = { regions: [], items: [], rentItems: [], rentLoaded:false, rentPromise:null, complexes: [], selectedKey: '', area: 'all', legalDong:'all', view:'sale', page: 1, pageSize: 10, lastQuery: null, householdInfo: null, complexListExpanded:false, mobileComplexCollapsed:false };
+const state = { regions: [], items: [], rentItems: [], rentLoaded:false, rentPromise:null, complexes: [], selectedKey: '', area: 'all', legalDong:'all', view:'sale', page: 1, pageSize: 10, lastQuery: null, householdInfo: null, complexListExpanded:false, mobileComplexCollapsed:false, favorites:[], recents:[], newTradeCutoff:'', newTradeIds:null };
 const formatNumber = (n) => new Intl.NumberFormat('ko-KR').format(n);
 const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const complexKey = (t) => [t.apartment, t.dong, t.jibun].join('|');
 const monthLabel = (ym) => `${ym.slice(2,4)}.${ym.slice(4)}`;
 const won = (manwon) => manwon == null ? '—' : `${formatNumber(manwon)}만원`;
+const CITY_SLUGS={'서울특별시':'seoul','부산광역시':'busan','대구광역시':'daegu','인천광역시':'incheon','광주광역시':'gwangju','대전광역시':'daejeon','울산광역시':'ulsan','세종특별자치시':'sejong','경기도':'gyeonggi','강원특별자치도':'gangwon','충청북도':'chungbuk','충청남도':'chungnam','전북특별자치도':'jeonbuk','전라남도':'jeonnam','경상북도':'gyeongbuk','경상남도':'gyeongnam','제주특별자치도':'jeju'};
+const DISTRICT_SLUGS={'종로구':'jongno','중구':'jung','용산구':'yongsan','성동구':'seongdong','광진구':'gwangjin','동대문구':'dongdaemun','중랑구':'jungnang','성북구':'seongbuk','강북구':'gangbuk','도봉구':'dobong','노원구':'nowon','은평구':'eunpyeong','서대문구':'seodaemun','마포구':'mapo','양천구':'yangcheon','강서구':'gangseo','구로구':'guro','금천구':'geumcheon','영등포구':'yeongdeungpo','동작구':'dongjak','관악구':'gwanak','서초구':'seocho','강남구':'gangnam','송파구':'songpa','강동구':'gangdong','성남시 분당구':'bundang','수원시 영통구':'yeongtong','부천시 원미구':'wonmi','해운대구':'haeundae','수영구':'suyeong'};
+function hangulSlug(value){
+  const initial=['g','kk','n','d','tt','r','m','b','pp','s','ss','','j','jj','ch','k','t','p','h'],vowel=['a','ae','ya','yae','eo','e','yeo','ye','o','wa','wae','oe','yo','u','weo','we','wi','yu','eu','ui','i'],final=['','g','kk','gs','n','nj','nh','d','l','lg','lm','lb','ls','lt','lp','lh','m','b','bs','s','ss','ng','j','ch','k','t','p','h'];
+  return Array.from(String(value||'')).map(char=>{const code=char.codePointAt(0)-0xac00;return code<0||code>11171?char:initial[Math.floor(code/588)]+vowel[Math.floor((code%588)/28)]+final[code%28];}).join('');
+}
+function seoSlugClient(value,kind){
+  if(kind==='city'&&CITY_SLUGS[value])return CITY_SLUGS[value];
+  if(kind==='district'&&DISTRICT_SLUGS[value])return DISTRICT_SLUGS[value];
+  let slug=hangulSlug(value).toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'');
+  if(kind==='district')slug=slug.replace(/-(gu|si|gun)$/,'');
+  return slug;
+}
+function complexSeoUrl(region,complex){return `/apt/${seoSlugClient(region?.sido,'city')}/${seoSlugClient(region?.sigungu,'district')}/${seoSlugClient(complex?.name)}-${seoSlugClient(complex?.dong)}-${seoSlugClient(complex?.jibun)}`;}
+function updateComplexPageMeta(complex){
+  const region=state.region;if(!region||!complex)return;
+  const title=`${complex.name} 실거래가 | ${region.sigungu} 아파트 | 호머치`;
+  document.title=title;
+  const description=document.querySelector('meta[name="description"]');if(description)description.content=`${region.sido} ${region.sigungu} ${complex.name}의 최근 아파트 매매 실거래가와 가격 흐름을 확인하세요.`;
+  let canonical=document.querySelector('link[rel="canonical"]');if(!canonical){canonical=document.createElement('link');canonical.rel='canonical';document.head.append(canonical);}canonical.href=`${location.origin}${complexSeoUrl(region,complex)}`;
+}
 
 async function init() {
   setDefaultMonths(6);
@@ -23,12 +44,19 @@ async function init() {
     const cities = [...new Set(state.regions.map(r => r.sido))];
     $('#sido').insertAdjacentHTML('beforeend', cities.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join(''));
   } catch { showNotice('지역 코드 목록을 불러오지 못했습니다. 페이지를 새로고침해 주세요.'); }
+  const saved=readSavedCollections();state.favorites=saved.favorites;state.recents=saved.recents;renderSavedCollections();loadRankings();
   $('#sido').addEventListener('change', updateDistricts);
   $('#searchForm').addEventListener('submit', search);
   document.querySelectorAll('[data-months]').forEach(button => button.addEventListener('click', () => setDefaultMonths(Number(button.dataset.months))));
   $('#complexQuery').addEventListener('input', () => { state.mobileComplexCollapsed=false; state.complexListExpanded=false; renderComplexes(); });
   $('#complexMore').addEventListener('click', () => { state.complexListExpanded=!state.complexListExpanded; renderComplexes(); });
   $('#complexSelectionSummary').addEventListener('click', () => { state.mobileComplexCollapsed=false; state.complexListExpanded=false; renderComplexes(); $('#complexQuery').focus({preventScroll:true}); });
+  $('#favoriteToggle').addEventListener('click',toggleFavorite);
+  $('#savedSection').addEventListener('click',handleSavedClick);
+  $('#rankingPanel').addEventListener('click',event=>{const button=event.target.closest('[data-ranking]');if(button)setRankingCategory(button.dataset.ranking);});
+  $('#rankingList').addEventListener('click',event=>{const button=event.target.closest('[data-ranking-complex]');if(button)visitRankedComplex(button.dataset.code,button.dataset.name,button.dataset.dong,button.dataset.jibun);});
+  $('#tableBody').addEventListener('click',handleBuyerCostClick);$('#tableCards').addEventListener('click',handleBuyerCostClick);
+  $('#buyerCostDialog').addEventListener('input',calculateBuyerCosts);$('#buyerCostDialog').addEventListener('change',calculateBuyerCosts);
   $('#areaSelect').addEventListener('change', () => { state.area = $('#areaSelect').value; state.page=1; renderDetail(); });
   $('#legalDongFilter').addEventListener('change', () => applyDongFilter($('#legalDongFilter').value));
   $('#saleView').addEventListener('click', () => setTransactionView('sale'));
@@ -39,6 +67,7 @@ async function init() {
   $('#nextPage').addEventListener('click', () => { state.page++; renderTable(); });
   $('#refresh').addEventListener('click', () => state.lastQuery && search(null, true));
   $('#mobileSearch').addEventListener('click', () => { $('#searchPanel').scrollIntoView({behavior:'smooth'}); $('#sido').focus({preventScroll:true}); });
+  await loadSeoLanding();
 }
 function setDefaultMonths(count) {
   const now = new Date();
@@ -68,6 +97,92 @@ function showNotice(message, info=false) {
   const box=$('#notice'); box.textContent=message; box.classList.toggle('info',info); box.classList.remove('hidden');
 }
 function clearNotice(){ $('#notice').classList.add('hidden'); }
+const SAVED_STORAGE_KEY='homuch:saved:v1';
+function readSavedCollections(){try{const data=JSON.parse(localStorage.getItem(SAVED_STORAGE_KEY)||'{}');return {favorites:Array.isArray(data.favorites)?data.favorites:[],recents:Array.isArray(data.recents)?data.recents:[]};}catch{return {favorites:[],recents:[]};}}
+function persistSavedCollections(){try{localStorage.setItem(SAVED_STORAGE_KEY,JSON.stringify({favorites:state.favorites,recents:state.recents}));}catch{}}
+function savedId(item){return [item.code,item.name,item.dong,item.jibun].join('|');}
+function currentComplexRecord(complex){
+  const rows=complex.items||[],latest=rows.reduce((value,item)=>item.date>value?item.date:value,'');
+  return {code:state.region?.code||'',sido:state.region?.sido||'',sigungu:state.region?.sigungu||'',name:complex.name,dong:complex.dong,jibun:complex.jibun,lastSeenDate:latest,lastSeenTradeIds:rows.map(item=>item.id),newCount:0,savedAt:new Date().toISOString()};
+}
+function renderSavedCollections(){
+  const section=$('#savedSection');if(!section)return;
+  const render=(items,type)=>items.length?items.map(item=>`<div class="saved-item"><button class="saved-open" type="button" data-saved-type="${type}" data-saved-id="${escapeHtml(encodeURIComponent(savedId(item)))}"><span><strong>${escapeHtml(item.name)}</strong><small>${escapeHtml(`${item.sido||''} ${item.sigungu||''} ${item.dong||''}`.trim())}</small></span>${type==='favorite'&&item.newCount?`<em>${formatNumber(item.newCount)}건 새 거래</em>`:''}</button><button class="saved-remove" type="button" data-saved-remove="${type}" data-saved-id="${escapeHtml(encodeURIComponent(savedId(item)))}" aria-label="목록에서 삭제">×</button></div>`).join(''):'<p class="saved-empty">아직 저장된 단지가 없습니다.</p>';
+  $('#favoriteList').innerHTML=render(state.favorites,'favorite');$('#recentList').innerHTML=render(state.recents,'recent');
+  section.classList.toggle('hidden',!state.favorites.length&&!state.recents.length);
+}
+function recordRecent(complex){
+  const record=currentComplexRecord(complex),id=savedId(record);
+  state.recents=[record,...state.recents.filter(item=>savedId(item)!==id)].slice(0,6);persistSavedCollections();renderSavedCollections();
+}
+function updateFavoriteNewCounts(){
+  let changed=false;
+  state.favorites=state.favorites.map(saved=>{
+    if(saved.code!==state.region?.code)return saved;
+    const baseline=Array.isArray(saved.lastSeenTradeIds)?new Set(saved.lastSeenTradeIds):null;
+    const rows=state.items.filter(item=>item.apartment===saved.name&&item.dong===saved.dong&&item.jibun===saved.jibun&&!item.canceled&&(baseline?!baseline.has(item.id):(!saved.lastSeenDate||item.date>saved.lastSeenDate)));
+    const newCount=saved.lastSeenDate?rows.length:0;
+    if(saved.newCount!==newCount){changed=true;return {...saved,newCount};}
+    return saved;
+  });
+  if(changed){persistSavedCollections();renderSavedCollections();}
+}
+function toggleFavorite(){
+  const complex=state.complexes.find(item=>item.key===state.selectedKey);if(!complex||!state.region)return;
+  const record=currentComplexRecord(complex),id=savedId(record),index=state.favorites.findIndex(item=>savedId(item)===id);
+  if(index>=0)state.favorites.splice(index,1);else state.favorites=[{...record,newCount:0},...state.favorites].slice(0,20);
+  persistSavedCollections();renderSavedCollections();renderComplexes();
+}
+async function visitSavedRecord(record){
+  const region=state.regions.find(item=>item.code===record.code);if(!region)return;
+  const cutoff=record.lastSeenDate||'';
+  $('#sido').value=region.sido;updateDistricts();$('#sigungu').value=region.code;setDefaultMonths(6);
+  await search(null);
+  const complex=state.complexes.find(item=>item.name===record.name&&item.dong===record.dong&&item.jibun===record.jibun);
+  if(!complex)return;
+  recordRecent(complex);updateComplexPageMeta(complex);history.pushState({},'',complexSeoUrl(region,complex));
+  const knownIds=Array.isArray(record.lastSeenTradeIds)?new Set(record.lastSeenTradeIds):null;
+  state.newTradeCutoff=cutoff;
+  state.newTradeIds=new Set(state.items.filter(item=>item.apartment===record.name&&item.dong===record.dong&&item.jibun===record.jibun&&(!knownIds?(!cutoff||item.date>cutoff):!knownIds.has(item.id))).map(item=>item.id));
+  state.mobileComplexCollapsed=true;selectComplex(complex.key);
+  const updated=state.items.filter(item=>item.apartment===record.name&&item.dong===record.dong&&item.jibun===record.jibun).reduce((value,item)=>item.date>value?item.date:value,cutoff);
+  const seenIds=state.items.filter(item=>item.apartment===record.name&&item.dong===record.dong&&item.jibun===record.jibun).map(item=>item.id);
+  state.favorites=state.favorites.map(item=>savedId(item)===savedId(record)?{...item,lastSeenDate:updated,lastSeenTradeIds:seenIds,newCount:0}:item);
+  persistSavedCollections();renderSavedCollections();
+  $('#results').scrollIntoView({behavior:'smooth',block:'start'});
+}
+function handleSavedClick(event){
+  const remove=event.target.closest('[data-saved-remove]');
+  if(remove){const type=remove.dataset.savedRemove,id=decodeURIComponent(remove.dataset.savedId);if(type==='favorite')state.favorites=state.favorites.filter(item=>savedId(item)!==id);else state.recents=state.recents.filter(item=>savedId(item)!==id);persistSavedCollections();renderSavedCollections();renderComplexes();return;}
+  const button=event.target.closest('[data-saved-type]');if(!button)return;
+  const type=button.dataset.savedType,id=decodeURIComponent(button.dataset.savedId),list=type==='favorite'?state.favorites:state.recents,record=list.find(item=>savedId(item)===id);if(record)visitSavedRecord(record);
+}
+async function visitRankedComplex(code,name,dong='',jibun=''){
+  const region=state.regions.find(item=>item.code===code);if(!region)return;
+  await visitSavedRecord({code,sido:region.sido,sigungu:region.sigungu,name,dong,jibun,lastSeenDate:''});
+}
+async function loadSeoLanding(){
+  const node=$('#seoBootstrap');if(!node)return;
+  let data;try{data=JSON.parse(node.textContent||'{}');}catch{return;}
+  const region=state.regions.find(item=>item.code===data.code);if(!region)return;
+  $('#sido').value=region.sido;updateDistricts();$('#sigungu').value=region.code;setDefaultMonths(6);
+  await search(null);
+  if(data.complexName){const complex=state.complexes.find(item=>item.name===data.complexName);if(complex){state.mobileComplexCollapsed=true;selectComplex(complex.key);}}
+}
+async function loadRankings(){
+  try{const response=await fetch('/api/rankings');const data=await response.json();if(!response.ok)throw new Error(data.error||'랭킹을 불러오지 못했습니다.');state.rankings=data;renderRankings();}
+  catch{$('#rankingList').innerHTML='<p class="ranking-empty">주간 랭킹을 불러오지 못했습니다.</p>';}
+}
+function setRankingCategory(category){
+  state.rankingCategory=category;document.querySelectorAll('[data-ranking]').forEach(button=>button.classList.toggle('active',button.dataset.ranking===category));renderRankings();
+}
+function renderRankings(){
+  const data=state.rankings;if(!data)return;
+  $('#rankingUpdated').textContent=data.generatedAt?`업데이트 ${new Intl.DateTimeFormat('ko-KR',{month:'numeric',day:'numeric',hour:'2-digit'}).format(new Date(data.generatedAt))}`:'집계 준비 중';
+  const category=state.rankingCategory||'high',items=data.rankings?.[category]||[];
+  if(!data.ready||!items.length){$('#rankingList').innerHTML=`<p class="ranking-empty">${escapeHtml(data.message||'이번 주 조건에 맞는 신고가 없습니다.')}</p>`;return;}
+  $('#rankingList').innerHTML=items.slice(0,10).map((item,index)=>`<button class="ranking-item" type="button" data-ranking-complex data-code="${escapeHtml(item.code)}" data-name="${escapeHtml(item.name)}" data-dong="${escapeHtml(item.dong)}" data-jibun="${escapeHtml(item.jibun)}"><span class="ranking-number">${String(index+1).padStart(2,'0')}</span><span class="ranking-main"><strong>${escapeHtml(item.name)}</strong><small>${escapeHtml(`${item.sido} ${item.sigungu} ${item.dong||''}`.trim())} · ${escapeHtml(item.date||`${item.count}건`)}</small></span><span class="ranking-value">${escapeHtml(item.value||won(item.amountManwon))}</span></button>`).join('');
+}
 async function search(event, refresh=false) {
   if(event) event.preventDefault();
   const code=$('#sigungu').value, from=$('#from').value, to=$('#to').value;
@@ -77,7 +192,7 @@ async function search(event, refresh=false) {
   if(diff>24){showNotice('한 번에 조회할 수 있는 기간은 최대 24개월입니다.');return;}
   const requestedMonths=monthRange(from,to),chunks=splitMonthRange(requestedMonths);
   state.lastQuery={code,from,to}; clearNotice(); $('#results').classList.add('hidden'); $('#welcome').classList.add('hidden'); $('#loading').classList.remove('hidden','loading-inline');
-  state.items=[];state.rentItems=[];state.rentLoaded=false;state.rentPromise=null;state.view='sale';state.legalDong='all';state.householdInfo=null;state.selectedKey='';state.area='all';state.page=1;
+  state.items=[];state.rentItems=[];state.rentLoaded=false;state.rentPromise=null;state.view='sale';state.legalDong='all';state.householdInfo=null;state.selectedKey='';state.area='all';state.page=1;state.newTradeCutoff='';state.newTradeIds=null;
   $('#complexQuery').value='';$('#legalDongFilter').value='all';$('#showCanceled').checked=false;$('#sort').value='date-desc';
   $('#loadingTitle').textContent=`전체 ${requestedMonths.length}개월 거래 조회 중`;
   $('#loadingDetail').textContent=`조회 범위 ${from}~${to} · 최신 월부터 순서대로 확인합니다 (0/${requestedMonths.length}개월 완료)`;
@@ -96,6 +211,7 @@ async function search(event, refresh=false) {
       loadedMonths+=chunk.length;
       state.items=mergedItems;state.region=data.region;state.months=requestedMonths.map(value=>value.replace('-',''));state.observedAt=data.observedAt;
       state.householdInfo=data.householdInfo||state.householdInfo;
+      updateFavoriteNewCounts();
       $('#loadingDetail').textContent=`조회 범위 ${from}~${to} · ${loadedMonths}/${requestedMonths.length}개월 완료 · 거래 ${formatNumber(mergedItems.length)}건 표시`;
       buildComplexes();renderResults();displayed=true;$('#loading').classList.add('loading-inline');
     }
@@ -190,13 +306,15 @@ function renderComplexes() {
   $('#complexMore').classList.toggle('visible',!collapsed&&mobile&&list.length>5);
   $('#complexMore').textContent=state.complexListExpanded?'접기':`단지 전체 보기 (총 ${formatNumber(list.length)}개)`;
   $('#complexTotal').textContent=list.length;
+  const isFavorite=Boolean(selected&&state.favorites.some(item=>item.code===state.region?.code&&item.name===selected.name&&item.dong===selected.dong&&item.jibun===selected.jibun));
+  $('#favoriteToggle').classList.toggle('hidden',!selected);$('#favoriteToggle').setAttribute('aria-pressed',String(isFavorite));$('#favoriteToggle').textContent=isFavorite?'★ 관심 단지 저장됨':'☆ 관심 단지에 저장';
   const householdNotice=$('#householdNotice');
   householdNotice.classList.toggle('hidden',!state.householdInfo?.message);
   householdNotice.classList.toggle('authorization-required',state.householdInfo?.status==='authorization-required');
   if(state.householdInfo?.status==='authorization-required') householdNotice.innerHTML='세대수 표시를 사용하려면 공공데이터포털에서 <a href="https://www.data.go.kr/data/15057332/openapi.do" target="_blank" rel="noreferrer">공동주택 단지 목록</a> 및 <a href="https://www.data.go.kr/data/15058453/openapi.do" target="_blank" rel="noreferrer">공동주택 기본 정보</a> API 활용 신청이 필요합니다.';
   else householdNotice.textContent=state.householdInfo?.message||'';
   $('#complexList').innerHTML=shown.length ? shown.map(c=>{const count=state.view==='rent'?c.rentItems.length:c.items.length,householdBadge=Number.isFinite(c.households)?`<span class="household-count">${formatNumber(c.households)}세대</span>`:'';return `<button class="complex-option ${c.key===state.selectedKey?'active':''}" data-key="${escapeHtml(c.key)}"><strong><span class="complex-name">${escapeHtml(c.name)}</span>${householdBadge}</strong><small><span class="complex-location">${escapeHtml([c.dong,c.jibun&&`${c.jibun}번지`].filter(Boolean).join(' · ')||'위치 정보 미제공')}</span><span class="option-count">${count}건</span></small></button>`}).join('') : '<div class="list-empty">검색된 단지가 없습니다.</div>';
-  $('#complexList').querySelectorAll('[data-key]').forEach(button=>button.addEventListener('click',()=>{state.mobileComplexCollapsed=true;state.complexListExpanded=false;selectComplex(button.dataset.key);}));
+  $('#complexList').querySelectorAll('[data-key]').forEach(button=>button.addEventListener('click',()=>{const complex=state.complexes.find(item=>item.key===button.dataset.key);if(complex){state.newTradeCutoff='';state.newTradeIds=null;recordRecent(complex);updateComplexPageMeta(complex);history.pushState({},'',complexSeoUrl(state.region,complex));}state.mobileComplexCollapsed=true;state.complexListExpanded=false;selectComplex(button.dataset.key);}));
 }
 function matchesArea(area){
   if(state.area==='all')return true;
@@ -310,6 +428,17 @@ function pricePerPyeong(transaction){
     ? transaction.amountManwon*3.305785/transaction.area : null;
 }
 function signedAmount(value){return `${value>0?'+':value<0?'−':''}${formatNumber(Math.abs(value))}만원`;}
+function handleBuyerCostClick(event){const button=event.target.closest('[data-cost-price]');if(button)openBuyerCost(Number(button.dataset.costPrice),button.dataset.costName||'');}
+function openBuyerCost(price,name){$('#costPrice').value=Math.max(0,Number(price)||0);$('#buyerCostComplex').textContent=name?`${name} 거래금액을 기준으로 계산합니다.`:'실거래가를 기준으로 예상 비용을 계산합니다.';calculateBuyerCosts();$('#buyerCostDialog').showModal();}
+function calculateBuyerCosts(){
+  const priceManwon=Number($('#costPrice').value)||0,price=priceManwon*10000,ltv=Number($('#costLtv').value)||0,rate=Number($('#costRate').value)||0,years=Number($('#costTerm').value)||30,brokerRate=(Number($('#costBrokerRate').value)||0)/100;
+  const acquisitionRate=price<=600_000_000?.01:price<=900_000_000?((price*2/300_000_000-3)/100):.03;
+  const tax=price*acquisitionRate,broker=price*brokerRate,loan=price*ltv,monthlyRate=rate/100/12,payments=years*12;
+  const monthly=loan===0?0:monthlyRate===0?loan/payments:loan*monthlyRate*Math.pow(1+monthlyRate,payments)/(Math.pow(1+monthlyRate,payments)-1);
+  const formatWon=value=>`${formatNumber(Math.round(value/10000))}만원`;
+  $('#costTax').textContent=`${formatWon(tax)} · ${(acquisitionRate*100).toFixed(2)}%`;$('#costBroker').textContent=`${formatWon(broker)} · ${brokerRate*100}%`;
+  $('#costLoan').textContent=formatWon(loan);$('#costMonthly').textContent=`${formatWon(monthly)} / 월`;$('#costCash').textContent=formatWon(Math.max(0,price-loan+tax+broker));
+}
 function renderTradeCard(t){
   const name=escapeHtml(t.apartment||'(단지명 미제공)');
   const location=escapeHtml([t.dong,t.jibun&&`${t.jibun}번지`].filter(Boolean).join(' · ')||'위치 정보 미제공');
@@ -320,7 +449,7 @@ function renderTradeCard(t){
     const badges=`${t.periodHigh?'<span class="record-badge high">신고가</span>':''}${t.periodLow?'<span class="record-badge low">신저가</span>':''}`;
     const change=t.changeManwon==null?'':`<span class="trade-change ${t.changeManwon>0?'up':t.changeManwon<0?'down':'flat'}">직전 거래 대비 ${signedAmount(t.changeManwon)}${t.changePercent==null?'':` (${t.changePercent>0?'+':''}${t.changePercent.toFixed(1)}%)`}</span>`;
     const matched=findComparableJeonse(t,state.rentItems),ratio=matched&&t.amountManwon?matched.item.depositManwon/t.amountManwon*100:null;
-    return `<article class="trade-card"><div class="trade-card-top"><div class="trade-card-name"><strong>${name}</strong><small>${location}</small></div><div class="trade-card-price">${escapeHtml(won(t.amountManwon))}${t.canceled?'<span class="cancel-badge">해제</span>':''}</div></div><div class="trade-card-badges">${badges}${change}</div><div class="trade-card-meta"><span>${escapeHtml(t.date)}</span><span>${area}</span><span>${floor}</span><span>${pyeong===null?'평당가 미상':`${formatNumber(Math.round(pyeong))}만원/평`}</span>${Number.isFinite(ratio)?`<span>전세가율 ${ratio.toFixed(1)}%</span>`:''}</div></article>`;
+    return `<article class="trade-card"><div class="trade-card-top"><div class="trade-card-name"><strong>${name}</strong><small>${location}</small></div><div class="trade-card-price"><button class="buyer-cost-trigger" type="button" data-cost-price="${Number(t.amountManwon)||0}" data-cost-name="${name}" title="매수 비용 계산">${escapeHtml(won(t.amountManwon))}</button>${t.canceled?'<span class="cancel-badge">해제</span>':''}</div></div><div class="trade-card-badges">${badges}${change}</div><div class="trade-card-meta"><span>${escapeHtml(t.date)}</span><span>${area}</span><span>${floor}</span><span>${pyeong===null?'평당가 미상':`${formatNumber(Math.round(pyeong))}만원/평`}</span>${Number.isFinite(ratio)?`<span>전세가율 ${ratio.toFixed(1)}%</span>`:''}</div></article>`;
   }
   const rent=Number(t.monthlyManwon)>0?`월 ${formatNumber(t.monthlyManwon)}만원`:'전세';
   return `<article class="trade-card"><div class="trade-card-top"><div class="trade-card-name"><strong>${name}</strong><small>${location}</small></div><div class="trade-card-price">${escapeHtml(won(t.depositManwon))}${t.canceled?'<span class="cancel-badge">해제</span>':''}</div></div><div class="trade-card-badges"><span class="trade-kind">${rent}</span>${t.contractType?`<span class="trade-kind">${escapeHtml(t.contractType)}</span>`:''}</div><div class="trade-card-meta"><span>${escapeHtml(t.date)}</span><span>${area}</span><span>${floor}</span><span>${escapeHtml(t.contractPeriod||'기간 미상')}</span><span>갱신 ${escapeHtml(t.renewalRight||'정보 없음')}</span></div></article>`;
@@ -330,6 +459,7 @@ function renderTable() {
   const mode=$('#sort').value;
   const areaLabel=AREA_GROUPS.find(group=>group.id===state.area)?.label||'전체 면적';
   let rows=state.view==='sale'?(selected?selected.items:visibleItems()):(selected?selected.rentItems:visibleRentItems());
+  if(state.newTradeIds)rows=rows.filter(item=>state.newTradeIds.has(item.id));else if(state.newTradeCutoff)rows=rows.filter(item=>item.date>state.newTradeCutoff);
   rows=rows.filter(t=>($('#showCanceled').checked||!t.canceled)&&matchesArea(t.area));
   rows.sort((a,b)=>mode==='date-asc'?a.date.localeCompare(b.date):mode==='price-desc'?(state.view==='sale'?(b.amountManwon||0)-(a.amountManwon||0):(b.depositManwon||0)-(a.depositManwon||0)):mode==='price-asc'?(state.view==='sale'?(a.amountManwon||0)-(b.amountManwon||0):(a.depositManwon||0)-(b.depositManwon||0)):b.date.localeCompare(a.date));
   const total=rows.length,pages=Math.max(1,Math.ceil(total/state.pageSize));state.page=Math.min(Math.max(state.page,1),pages);
@@ -341,14 +471,14 @@ function renderTable() {
       const change=t.changeManwon==null?'':`<small class="trade-change ${t.changeManwon>0?'up':t.changeManwon<0?'down':'flat'}">직전 거래 대비 ${signedAmount(t.changeManwon)}${t.changePercent==null?'':` (${t.changePercent>0?'+':''}${t.changePercent.toFixed(1)}%)`}</small>`;
       const price=pricePerPyeong(t),matched=findComparableJeonse(t,state.rentItems),ratio=matched&&t.amountManwon?matched.item.depositManwon/t.amountManwon*100:null;
       const rentCell=Number.isFinite(ratio)?`${ratio.toFixed(1)}%<small>전세 ${formatNumber(matched.item.depositManwon)}만원</small>`:state.rentLoaded?'—':'미조회';
-      return `<tr><td>${escapeHtml(t.date)}${t.canceled?'<span class="cancel-badge">해제</span>':''}</td><td class="apt-cell"><strong>${escapeHtml(t.apartment||'(단지명 미제공)')}</strong><small>${escapeHtml([t.dong,t.jibun&&`${t.jibun}번지`].filter(Boolean).join(' · ')||'위치 정보 미제공')}</small></td><td class="amount"><div class="amount-main">${escapeHtml(won(t.amountManwon))}${badges}</div>${change}</td><td class="per-pyeong">${price===null?'—':`${formatNumber(Math.round(price))}<small>만원/평</small>`}</td><td class="jeonse-cell">${rentCell}</td><td>${t.area?`${t.area.toFixed(2)}㎡`:'—'}</td><td>${escapeHtml(t.floor||'—')}${t.dongNumber?`<small> · ${escapeHtml(t.dongNumber)}동</small>`:''}</td><td>${escapeHtml(t.buildYear||'—')}</td><td>${escapeHtml(t.type||'—')}${t.canceled&&t.cancelDate?`<small> · 해제 ${escapeHtml(t.cancelDate)}</small>`:''}</td></tr>`;
+      return `<tr><td>${escapeHtml(t.date)}${t.canceled?'<span class="cancel-badge">해제</span>':''}</td><td class="apt-cell"><strong>${escapeHtml(t.apartment||'(단지명 미제공)')}</strong><small>${escapeHtml([t.dong,t.jibun&&`${t.jibun}번지`].filter(Boolean).join(' · ')||'위치 정보 미제공')}</small></td><td class="amount"><div class="amount-main"><button class="buyer-cost-trigger" type="button" data-cost-price="${Number(t.amountManwon)||0}" data-cost-name="${escapeHtml(t.apartment||'아파트')}" title="매수 비용 계산">${escapeHtml(won(t.amountManwon))}</button>${badges}</div>${change}</td><td class="per-pyeong">${price===null?'—':`${formatNumber(Math.round(price))}<small>만원/평</small>`}</td><td class="jeonse-cell">${rentCell}</td><td>${t.area?`${t.area.toFixed(2)}㎡`:'—'}</td><td>${escapeHtml(t.floor||'—')}${t.dongNumber?`<small> · ${escapeHtml(t.dongNumber)}동</small>`:''}</td><td>${escapeHtml(t.buildYear||'—')}</td><td>${escapeHtml(t.type||'—')}${t.canceled&&t.cancelDate?`<small> · 해제 ${escapeHtml(t.cancelDate)}</small>`:''}</td></tr>`;
     }).join('');
   }else{
     $('#tableHead').innerHTML='<tr><th>계약일</th><th>단지 · 위치</th><th>보증금</th><th>월세</th><th>전용면적</th><th>층</th><th>계약기간</th><th>계약 구분</th><th>갱신요구권</th></tr>';
     $('#tableBody').innerHTML=pageRows.map(t=>`<tr><td>${escapeHtml(t.date)}${t.canceled?'<span class="cancel-badge">해제</span>':''}</td><td class="apt-cell"><strong>${escapeHtml(t.apartment||'(단지명 미제공)')}</strong><small>${escapeHtml([t.dong,t.jibun&&`${t.jibun}번지`].filter(Boolean).join(' · ')||'위치 정보 미제공')}</small></td><td class="amount">${escapeHtml(won(t.depositManwon))}</td><td>${t.monthlyManwon?`${formatNumber(t.monthlyManwon)}만원/월`:'전세'}</td><td>${t.area?`${t.area.toFixed(2)}㎡`:'—'}</td><td>${escapeHtml(t.floor||'—')}</td><td>${escapeHtml(t.contractPeriod||'—')}</td><td>${escapeHtml(t.contractType||'—')}</td><td>${escapeHtml(t.renewalRight||'—')}</td></tr>`).join('');
   }
   $('#tableCards').innerHTML=pageRows.map(renderTradeCard).join('');
-  $('#tableCaption').textContent=`${selected?`${selected.name} · `:''}${areaLabel} · ${state.view==='sale'?'매매 신고 내역':'전월세 신고 내역'}`;
+  $('#tableCaption').textContent=`${selected?`${selected.name} · `:''}${areaLabel} · ${state.newTradeCutoff?'최근 방문 이후 새 거래 · ':''}${state.view==='sale'?'매매 신고 내역':'전월세 신고 내역'}`;
   $('#tableEmpty').textContent=state.view==='rent'&&state.rentPromise?'전월세 실거래를 불러오는 중입니다.':state.view==='rent'&&!state.rentLoaded?'전월세 조회에 실패했습니다. 위 안내를 확인해 주세요.':state.view==='rent'?'선택한 조건의 전월세 내역이 없습니다.':'표시할 거래 내역이 없습니다.';
   $('#tableEmpty').classList.toggle('hidden',pageRows.length>0);
   $('#pageLabel').textContent=total?`${formatNumber(start+1)}–${formatNumber(Math.min(start+state.pageSize,total))} / ${formatNumber(total)}건`:'0건';

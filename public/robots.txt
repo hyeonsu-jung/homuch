@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://homuch.com/sitemap.xml

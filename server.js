@@ -22,7 +22,7 @@ const UPSTREAM_GAP_MS = Number(process.env.UPSTREAM_GAP_MS || 350);
 const UPSTREAM_CONCURRENCY = Math.min(6,Math.max(1,Number(process.env.UPSTREAM_CONCURRENCY) || 5));
 const ROOT = __dirname;
 const REGIONS = require('./public/regions.json');
-const MIME = { '.html':'text/html; charset=utf-8', '.css':'text/css; charset=utf-8', '.js':'text/javascript; charset=utf-8', '.json':'application/json; charset=utf-8', '.svg':'image/svg+xml' };
+const MIME = { '.html':'text/html; charset=utf-8', '.css':'text/css; charset=utf-8', '.js':'text/javascript; charset=utf-8', '.json':'application/json; charset=utf-8', '.svg':'image/svg+xml', '.txt':'text/plain; charset=utf-8' };
 const cache = new Map();
 const inFlight = new Map();
 const dailyUsage = new Map();
@@ -30,6 +30,8 @@ let upstreamActive = 0;
 const upstreamSlotWaiters = [];
 let upstreamStartQueue = Promise.resolve();
 let lastUpstreamAt = 0;
+const SEO_CITY_SLUGS = {'서울특별시':'seoul','부산광역시':'busan','대구광역시':'daegu','인천광역시':'incheon','광주광역시':'gwangju','대전광역시':'daejeon','울산광역시':'ulsan','세종특별자치시':'sejong','경기도':'gyeonggi','강원특별자치도':'gangwon','충청북도':'chungbuk','충청남도':'chungnam','전북특별자치도':'jeonbuk','전라남도':'jeonnam','경상북도':'gyeongbuk','경상남도':'gyeongnam','제주특별자치도':'jeju'};
+const SEO_DISTRICT_SLUGS = {'종로구':'jongno','중구':'jung','용산구':'yongsan','성동구':'seongdong','광진구':'gwangjin','동대문구':'dongdaemun','중랑구':'jungnang','성북구':'seongbuk','강북구':'gangbuk','도봉구':'dobong','노원구':'nowon','은평구':'eunpyeong','서대문구':'seodaemun','마포구':'mapo','양천구':'yangcheon','강서구':'gangseo','구로구':'guro','금천구':'geumcheon','영등포구':'yeongdeungpo','동작구':'dongjak','관악구':'gwanak','서초구':'seocho','강남구':'gangnam','송파구':'songpa','강동구':'gangdong','성남시 분당구':'bundang','수원시 영통구':'yeongtong','부천시 원미구':'wonmi','해운대구':'haeundae','수영구':'suyeong'};
 
 function cacheTtl(key) {
   if (key.startsWith('transactions:') || key.startsWith('rents:')) {
@@ -46,6 +48,25 @@ function cacheTtl(key) {
   if (key.startsWith('apt-basis:')) return 7*24*60*60_000;
   return 24*60*60_000;
 }
+function romanizeHangul(value){
+  const initials=['g','kk','n','d','tt','r','m','b','pp','s','ss','','j','jj','ch','k','t','p','h'];
+  const vowels=['a','ae','ya','yae','eo','e','yeo','ye','o','wa','wae','oe','yo','u','weo','we','wi','yu','eu','ui','i'];
+  const finals=['','g','kk','gs','n','nj','nh','d','l','lg','lm','lb','ls','lt','lp','lh','m','b','bs','s','ss','ng','j','ch','k','t','p','h'];
+  return Array.from(String(value||'')).map(char=>{
+    const code=char.codePointAt(0)-0xac00;if(code<0||code>11171)return char;
+    return initials[Math.floor(code/588)]+vowels[Math.floor((code%588)/28)]+finals[code%28];
+  }).join('');
+}
+function seoSlug(value,kind='complex'){
+  const text=String(value||'').trim();
+  if(kind==='city'&&SEO_CITY_SLUGS[text])return SEO_CITY_SLUGS[text];
+  if(kind==='district'&&SEO_DISTRICT_SLUGS[text])return SEO_DISTRICT_SLUGS[text];
+  let slug=romanizeHangul(text).toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'');
+  if(kind==='district')slug=slug.replace(/-(gu|si|gun)$/,'');
+  return slug;
+}
+function regionSeoPath(region){return `/region/${seoSlug(region.sido,'city')}/${seoSlug(region.sigungu,'district')}`;}
+function complexSeoPath(region,complex){return `/apt/${seoSlug(region.sido,'city')}/${seoSlug(region.sigungu,'district')}/${seoSlug(complex.name)}-${seoSlug(complex.dong)}-${seoSlug(complex.jibun)}`;}
 function supabaseHeaders(extra={}) {
   return { apikey:SUPABASE_KEY,Authorization:`Bearer ${SUPABASE_KEY}`,'Content-Type':'application/json',...extra };
 }
@@ -396,9 +417,98 @@ function monthsBetween(from, to) {
   if(months.length>24) throw new Error('한 번에 조회할 수 있는 기간은 최대 24개월입니다.');
   return months;
 }
+function recentMonthRange(count){
+  const parts=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit'}).formatToParts(new Date()).map(part=>[part.type,part.value]));
+  const end=new Date(Number(parts.year),Number(parts.month)-1,1),from=new Date(end.getFullYear(),end.getMonth()-(count-1),1);
+  return monthsBetween(`${from.getFullYear()}-${String(from.getMonth()+1).padStart(2,'0')}`,`${end.getFullYear()}-${String(end.getMonth()+1).padStart(2,'0')}`);
+}
+function htmlEscape(value){return String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));}
+function absoluteBase(req){const host=String(req.headers['x-forwarded-host']||req.headers.host||'homuch.com').split(',')[0].trim();return `${String(req.headers['x-forwarded-proto']||'https').split(',')[0].trim()}://${host}`;}
+function renderSeoHtml(req,region,complexSlug,allItems){
+  const grouped=new Map();
+  for(const item of allItems){const key=[item.apartment,item.dong,item.jibun].join('|');if(!grouped.has(key))grouped.set(key,{name:item.apartment||'(단지명 미제공)',dong:item.dong,jibun:item.jibun,items:[]});grouped.get(key).items.push(item);}
+  const complexes=[...grouped.values()].sort((a,b)=>b.items.length-a.items.length||a.name.localeCompare(b.name,'ko'));
+  const target=complexSlug?complexes.find(item=>complexSeoPath(region,item).split('/').at(-1)===complexSlug):null;
+  const months=recentMonthRange(3).map(value=>`${value.slice(0,4)}년 ${Number(value.slice(4))}월`).join('–');
+  const base=absoluteBase(req),targetPath=target?complexSeoPath(region,target):regionSeoPath(region);
+  const title=target?`${target.name} 실거래가 | ${region.sigungu} 아파트 | 호머치`:`${region.sido} ${region.sigungu} 아파트 실거래가 | 호머치`;
+  const desc=target?`${region.sido} ${region.sigungu} ${target.name}의 최근 실거래 ${target.items.length}건과 계약일·거래금액을 확인하세요.`:`${region.sido} ${region.sigungu} 아파트 매매 실거래가와 거래 많은 단지를 확인하세요.`;
+  const top=target?target.items.filter(item=>!item.canceled).sort((a,b)=>b.date.localeCompare(a.date)).slice(0,10):[];
+  const complexLinks=complexes.slice(0,15).map(item=>`<li><a href="${complexSeoPath(region,item)}">${htmlEscape(item.name)} 실거래가</a><span>${item.items.length}건 · 최근 ${htmlEscape(item.items.reduce((latest,row)=>row.date>latest?row.date:latest,''))}</span></li>`).join('');
+  const tradeRows=top.map(item=>`<li><time datetime="${htmlEscape(item.date)}">${htmlEscape(item.date)}</time><strong>${formatAmount(item.amountManwon)}</strong><span>${item.area?`${item.area.toFixed(2)}㎡`:''} · ${htmlEscape(item.floor||'층 정보 없음')}층</span></li>`).join('');
+  const seoContent=target?`<section class="seo-copy"><p class="eyebrow">${htmlEscape(region.sido)} ${htmlEscape(region.sigungu)} · 최근 3개월</p><h2>${htmlEscape(target.name)} 아파트 실거래가</h2><p>${htmlEscape(desc)} 자료 기간: ${htmlEscape(months)}. 거래 신고 시점과 해제 여부에 따라 실제 현황과 다를 수 있습니다.</p><h3>최근 신고 거래</h3>${tradeRows?`<ul class="seo-trades">${tradeRows}</ul>`:'<p>선택한 기간에 공개된 거래가 없습니다.</p>'}<a class="seo-backlink" href="${regionSeoPath(region)}">${htmlEscape(region.sigungu)} 다른 단지 보기</a></section>`:`<section class="seo-copy"><p class="eyebrow">HOMUCH · ${htmlEscape(months)}</p><h2>${htmlEscape(region.sido)} ${htmlEscape(region.sigungu)} 아파트 실거래</h2><p>${htmlEscape(desc)} 최근 3개월에 신고된 거래와 거래 건수 기준 주요 단지를 제공합니다.</p><h3>거래 많은 단지</h3>${complexLinks?`<ul class="seo-complex-links">${complexLinks}</ul>`:'<p>아직 공개된 최근 거래 자료가 없습니다.</p>'}</section>`;
+  const bootstrap=JSON.stringify({code:region.code,complexName:target?.name||null}).replace(/</g,'\\u003c');
+  const template=fs.readFileSync(path.join(ROOT,'public','index.html'),'utf8');
+  const meta=`<link rel="canonical" href="${base}${targetPath}"><meta property="og:type" content="website"><meta property="og:title" content="${htmlEscape(title)}"><meta property="og:description" content="${htmlEscape(desc)}"><meta property="og:url" content="${base}${targetPath}"><meta name="robots" content="index,follow"><script id="seoBootstrap" type="application/json">${bootstrap}</script>`;
+  return template.replace(/<title>[\s\S]*?<\/title>/,`<title>${htmlEscape(title)}</title>`).replace(/<meta name="description" content="[^"]*">/,`<meta name="description" content="${htmlEscape(desc)}">`).replace('</head>',`${meta}</head>`).replace('<section id="seoLanding" class="seo-landing hidden"></section>',seoContent);
+}
+function formatAmount(value){return value==null?'—':`${new Intl.NumberFormat('ko-KR').format(value)}만원`;}
+async function getSeoPage(req,res,url){
+  const sidoSlug=url.searchParams.get('sido')||'',sigunguSlug=url.searchParams.get('sigungu')||'',complexSlug=url.searchParams.get('complex')||'';
+  const region=REGIONS.find(item=>seoSlug(item.sido,'city')===sidoSlug&&seoSlug(item.sigungu,'district')===sigunguSlug);
+  if(!region)return json(res,404,{error:'지역 페이지를 찾을 수 없습니다.'});
+  try{
+    const months=recentMonthRange(3),batches=await Promise.all(months.map(month=>requestMonth(region.code,month)));
+    const items=batches.flat().map(row=>normalize(row,region));
+    const complex=complexSlug?items.find(item=>complexSeoPath(region,{name:item.apartment,dong:item.dong,jibun:item.jibun}).split('/').at(-1)===complexSlug):null;
+    if(complexSlug&&!complex)return json(res,404,{error:'단지 페이지를 찾을 수 없습니다.'});
+    const body=renderSeoHtml(req,region,complexSlug,items);
+    res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'public, s-maxage=3600, stale-while-revalidate=86400'});res.end(body);
+  }catch(error){json(res,error.name==='TimeoutError'?504:502,{error:error.message||'페이지 자료를 불러오지 못했습니다.'});}
+}
+const RANKING_REGION_CODES=['11170','11200','11440','11650','11680','11710','26350','28185','30200','41135','41290'];
+async function buildWeeklyRankings(){
+  const regions=REGIONS.filter(region=>RANKING_REGION_CODES.includes(region.code)),months=recentMonthRange(6),since=new Date(Date.now()-7*86400_000).toISOString().slice(0,10);
+  const datasets=await Promise.all(regions.map(async region=>{
+    const pages=await Promise.all(months.map(month=>requestMonth(region.code,month)));
+    return {region,items:pages.flat().map(row=>normalize(row,region)).filter(item=>!item.canceled&&Number.isFinite(item.amountManwon)&&Number.isFinite(item.area)&&item.area>0)};
+  }));
+  const areaGroups=new Map(),volumes=new Map();
+  for(const {region,items} of datasets)for(const item of items){
+    const complexKeyValue=[region.code,item.apartment,item.dong,item.jibun].join('|'),areaKey=`${complexKeyValue}|${item.area.toFixed(2)}`;
+    if(!areaGroups.has(areaKey))areaGroups.set(areaKey,{region,rows:[],item});areaGroups.get(areaKey).rows.push(item);
+    if(item.date>=since){if(!volumes.has(complexKeyValue))volumes.set(complexKeyValue,{region,item,count:0,amountManwon:item.amountManwon,date:item.date});const volume=volumes.get(complexKeyValue);volume.count++;if(item.date>volume.date){volume.date=item.date;volume.amountManwon=item.amountManwon;}}
+  }
+  const rankings={high:[],low:[],drop:[],volume:[]};
+  for(const group of areaGroups.values()){
+    const rows=group.rows.sort((a,b)=>a.date.localeCompare(b.date)),high=Math.max(...rows.map(item=>item.amountManwon)),low=Math.min(...rows.map(item=>item.amountManwon));
+    for(let i=0;i<rows.length;i++){
+      const item=rows[i];if(item.date<since)continue;
+      const base={code:group.region.code,sido:group.region.sido,sigungu:group.region.sigungu,name:item.apartment,dong:item.dong,jibun:item.jibun,date:item.date,amountManwon:item.amountManwon,area:item.area,value:formatAmount(item.amountManwon)};
+      if(rows.length>1&&item.amountManwon===high)rankings.high.push(base);
+      if(rows.length>1&&item.amountManwon===low)rankings.low.push(base);
+      if(i>0&&rows[i-1].amountManwon>0){const change=(item.amountManwon-rows[i-1].amountManwon)/rows[i-1].amountManwon*100;if(change<=-5)rankings.drop.push({...base,changePercent:change,value:`${change.toFixed(1)}%`});}
+    }
+  }
+  for(const volume of volumes.values())rankings.volume.push({code:volume.region.code,sido:volume.region.sido,sigungu:volume.region.sigungu,name:volume.item.apartment,dong:volume.item.dong,jibun:volume.item.jibun,date:volume.date,amountManwon:volume.amountManwon,count:volume.count,value:`${volume.count}건`});
+  rankings.high.sort((a,b)=>b.amountManwon-a.amountManwon);rankings.low.sort((a,b)=>a.amountManwon-b.amountManwon);rankings.drop.sort((a,b)=>a.changePercent-b.changePercent);rankings.volume.sort((a,b)=>b.count-a.count);
+  for(const key of Object.keys(rankings)){
+    const seen=new Set();rankings[key]=rankings[key].filter(item=>{const id=[item.code,item.name,item.dong,item.jibun,item.area].join('|');if(seen.has(id))return false;seen.add(id);return true;}).slice(0,10);
+  }
+  return {ready:true,generatedAt:new Date().toISOString(),periodDays:7,basisMonths:6,regionScope:regions.map(region=>({code:region.code,sido:region.sido,sigungu:region.sigungu})),rankings};
+}
+async function getRankings(res){
+  const snapshot=await getCache('rankings:weekly');
+  if(!snapshot)return json(res,200,{ready:false,message:'주간 집계를 준비 중입니다. 정기 집계가 완료되면 여기에 표시됩니다.'},'public, s-maxage=300, stale-while-revalidate=1800');
+  return json(res,200,snapshot,'public, s-maxage=1800, stale-while-revalidate=21600');
+}
+async function updateRankings(req,res){
+  const secret=process.env.CRON_SECRET;
+  if(!secret||req.headers.authorization!==`Bearer ${secret}`)return json(res,401,{error:'Unauthorized'});
+  try{const snapshot=await buildWeeklyRankings();await setCache('rankings:weekly',snapshot);return json(res,200,{ok:true,generatedAt:snapshot.generatedAt,rankingCounts:Object.fromEntries(Object.entries(snapshot.rankings).map(([key,list])=>[key,list.length]))});}
+  catch(error){console.error('Weekly ranking update failed:',error.message);return json(res,error.code==='DAILY_BUDGET'?429:502,{error:error.message||'주간 랭킹 갱신에 실패했습니다.'});}
+}
+function formatSitemap(){
+  const urls=REGIONS.map(region=>`<url><loc>https://homuch.com${regionSeoPath(region)}</loc></url>`).join('');
+  return `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>https://homuch.com/</loc></url>${urls}</urlset>`;
+}
 function json(res,status,body,cacheControl='no-store') { res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':cacheControl}); res.end(JSON.stringify(body)); }
 async function handleRequest(req,res) {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+  if(req.method==='GET'&&url.pathname==='/api/seo')return getSeoPage(req,res,url);
+  if(req.method==='GET'&&url.pathname==='/api/rankings')return getRankings(res);
+  if(req.method==='GET'&&url.pathname==='/api/rankings-cron')return updateRankings(req,res);
+  if(req.method==='GET'&&(url.pathname==='/sitemap.xml'||url.pathname==='/api/sitemap')){res.writeHead(200,{'Content-Type':'application/xml; charset=utf-8','Cache-Control':'public, s-maxage=86400'});return res.end(formatSitemap());}
   if (req.method === 'GET' && url.pathname === '/api/regions') {
     return json(res,200,REGIONS,'public, s-maxage=86400, stale-while-revalidate=604800');
   }
