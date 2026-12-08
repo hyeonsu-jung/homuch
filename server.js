@@ -7,16 +7,20 @@ loadEnv();
 const PORT = Number(process.env.PORT || 3000);
 const KEY = process.env.MOLIT_SERVICE_KEY || '';
 const APT_INFO_KEY = process.env.KAPT_SERVICE_KEY || KEY;
+const RENT_KEY = process.env.RENT_SERVICE_KEY || KEY;
 const ENDPOINT = 'https://apis.data.go.kr/1613000/RTMSDataSvcAptTrade/getRTMSDataSvcAptTrade';
+const RENT_ENDPOINT = 'https://apis.data.go.kr/1613000/RTMSDataSvcAptRent/getRTMSDataSvcAptRent';
 const APT_LIST_ENDPOINT = 'https://apis.data.go.kr/1613000/AptListService4/getSigunguAptList4';
 const APT_BASIS_ENDPOINT = 'https://apis.data.go.kr/1613000/AptBasisInfoServiceV5/getAphusBassInfoV5';
 const SUPABASE_URL = (process.env.SUPABASE_URL || '').replace(/\/$/, '');
 const SUPABASE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
 const CACHE_TABLE = process.env.SUPABASE_CACHE_TABLE || 'api_cache';
 const TX_DAILY_BUDGET = Number(process.env.MOLIT_DAILY_BUDGET || 8000);
+const RENT_DAILY_BUDGET = Number(process.env.RENT_DAILY_BUDGET || 8000);
 const KAPT_DAILY_BUDGET = Number(process.env.KAPT_DAILY_BUDGET || 4000);
 const UPSTREAM_GAP_MS = Number(process.env.UPSTREAM_GAP_MS || 350);
 const ROOT = __dirname;
+const REGIONS = require('./data/regions.json');
 const MIME = { '.html':'text/html; charset=utf-8', '.css':'text/css; charset=utf-8', '.js':'text/javascript; charset=utf-8', '.json':'application/json; charset=utf-8', '.svg':'image/svg+xml' };
 const cache = new Map();
 const inFlight = new Map();
@@ -25,8 +29,9 @@ let upstreamQueue = Promise.resolve();
 let lastUpstreamAt = 0;
 
 function cacheTtl(key) {
-  if (key.startsWith('transactions:')) {
-    const month = key.slice('transactions:'.length).split(':').at(-1);
+  if (key.startsWith('transactions:') || key.startsWith('rents:')) {
+    const prefix=key.startsWith('transactions:')?'transactions:':'rents:';
+    const month = key.slice(prefix.length).split(':').at(-1);
     const parts=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit'}).formatToParts(new Date()).map(part=>[part.type,part.value]));
     const now = new Date(Number(parts.year),Number(parts.month)-1,1);
     const currentMonth = `${parts.year}${parts.month}`;
@@ -184,6 +189,31 @@ function normalize(row, region) {
     regionCode: field(row, '지역코드', 'sggCd') || region.code, raw: row
   };
 }
+function normalizeRent(row,region) {
+  const amount=(...names)=>{const value=field(row,...names);if(!value)return 0;const parsed=Number(value.replace(/[ ,]/g,''));return Number.isFinite(parsed)?parsed:0;};
+  const areaText=field(row,'전용면적','excluUseAr');
+  const area=areaText?Number(areaText):null;
+  const year=field(row,'년','dealYear');
+  const month=String(field(row,'월','dealMonth')).padStart(2,'0');
+  const day=String(field(row,'일','dealDay')).padStart(2,'0');
+  const date=`${year}-${month}-${day}`;
+  const apartment=field(row,'아파트','aptNm');
+  const dong=field(row,'법정동','umdNm');
+  const jibun=field(row,'지번','jibun');
+  const depositManwon=amount('보증금액','deposit');
+  const monthlyManwon=amount('월세금액','monthlyRent');
+  const cancellation=field(row,'해제여부','cdealType').toUpperCase();
+  return {
+    id:[region.code,date,apartment,dong,jibun,area,depositManwon,monthlyManwon,field(row,'계약기간')].join('|'),
+    date,year,month,day,apartment,dong,jibun,
+    location:[region.sido,region.sigungu,dong,jibun&&`${jibun}번지`].filter(Boolean).join(' '),
+    depositManwon,monthlyManwon,area:Number.isFinite(area)?area:null,
+    floor:field(row,'층','floor'),buildYear:field(row,'건축년도','buildYear'),
+    type:monthlyManwon>0?'월세':'전세',contractType:field(row,'계약구분'),contractPeriod:field(row,'계약기간'),
+    renewalRight:field(row,'갱신요구권사용'),previousDepositManwon:amount('종전계약보증금'),previousMonthlyManwon:amount('종전계약월세'),
+    canceled:cancellation==='Y'||cancellation==='O',regionCode:field(row,'지역코드','sggCd'),raw:row
+  };
+}
 async function requestMonth(code, month) {
   const cacheKey = `transactions:${code}:${month}`;
   return getOrLoad(cacheKey,async()=>{
@@ -208,6 +238,32 @@ async function requestMonth(code, month) {
     if (pageNo > 100) throw new Error('페이지 수가 예상보다 많아 조회를 중단했습니다. 기간을 줄여 주세요.');
   }
   return rows;
+  });
+}
+async function requestRentMonth(code,month) {
+  return getOrLoad(`rents:${code}:${month}`,async()=>{
+    let pageNo=1,totalCount=Infinity;const rows=[];
+    while(rows.length<totalCount){
+      const url=new URL(RENT_ENDPOINT);
+      url.searchParams.set('serviceKey',RENT_KEY);
+      url.searchParams.set('LAWD_CD',code);
+      url.searchParams.set('DEAL_YMD',month);
+      url.searchParams.set('pageNo',String(pageNo));
+      url.searchParams.set('numOfRows','1000');
+      const response=await upstreamFetch(url,{signal:AbortSignal.timeout(20000),headers:{Accept:'application/xml,text/xml'}},'rent',RENT_DAILY_BUDGET);
+      if(!response.ok)throw new Error(`국토교통부 전월세 API에 연결하지 못했습니다 (HTTP ${response.status}).`);
+      const xml=await response.text();
+      if(!/<(?:\w+:)?response\b/i.test(xml))throw new Error('전월세 API 응답 형식이 올바르지 않습니다. 활용 신청과 인증키를 확인하세요.');
+      let page;
+      try{page=parseItems(xml);}catch(error){
+        if(error.message?.includes('인증키'))throw new Error('공공데이터포털에서 국토교통부_아파트 전월세 실거래가 자료(15126474) 활용 신청·승인 후 인증키를 설정해 주세요.');
+        throw error;
+      }
+      totalCount=page.totalCount;rows.push(...page.items);
+      if(!page.items.length||rows.length>=totalCount)break;
+      pageNo++;if(pageNo>100)throw new Error('전월세 자료 페이지가 너무 많습니다. 조회 기간을 줄여 주세요.');
+    }
+    return rows;
   });
 }
 function normalizedName(value) {
@@ -319,10 +375,10 @@ function monthsBetween(from, to) {
   return months;
 }
 function json(res,status,body) { res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'}); res.end(JSON.stringify(body)); }
-const server = http.createServer(async (req,res) => {
+async function handleRequest(req,res) {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   if (req.method === 'GET' && url.pathname === '/api/regions') {
-    return sendFile(res, path.join(ROOT,'data','regions.json'));
+    return json(res,200,REGIONS);
   }
   if (req.method === 'GET' && url.pathname === '/api/health') return json(res,200,{configured:Boolean(KEY)});
   if (req.method === 'GET' && url.pathname === '/api/transactions') {
@@ -331,8 +387,7 @@ const server = http.createServer(async (req,res) => {
     if (!/^\d{5}$/.test(code)) return json(res,400,{error:'지역을 선택해 주세요.'});
     try {
       const months=monthsBetween(from,to);
-      const regions=JSON.parse(fs.readFileSync(path.join(ROOT,'data','regions.json'),'utf8'));
-      const region=regions.find(r=>r.code===code);
+      const region=REGIONS.find(r=>r.code===code);
       if(!region) return json(res,400,{error:'등록된 지역 코드가 아닙니다.'});
       const batches=[];
       for (const month of months) {
@@ -346,12 +401,31 @@ const server = http.createServer(async (req,res) => {
       return json(res,200,{items,months,observedAt,region,hasData:items.length>0,householdInfo});
     } catch(error) { return json(res, error.name==='TimeoutError'?504:error.code==='DAILY_BUDGET'?429:502,{error:error.message || '데이터 조회 중 오류가 발생했습니다.'}); }
   }
+  if (req.method === 'GET' && url.pathname === '/api/rents') {
+    if (!RENT_KEY) return json(res,503,{error:'전월세 API 인증키가 설정되지 않았습니다.'});
+    const code=url.searchParams.get('code')||'', from=url.searchParams.get('from')||'', to=url.searchParams.get('to')||'';
+    if (!/^\d{5}$/.test(code)) return json(res,400,{error:'지역을 선택해 주세요.'});
+    try {
+      const months=monthsBetween(from,to);
+      const region=REGIONS.find(r=>r.code===code);
+      if(!region)return json(res,400,{error:'등록된 지역 코드가 아닙니다.'});
+      const batches=[];
+      for(const month of months){
+        batches.push(await requestRentMonth(code,month));
+        if(month!==months[months.length-1])await new Promise(resolve=>setTimeout(resolve,250));
+      }
+      const seen=new Set();
+      const items=batches.flat().map(row=>normalizeRent(row,region)).filter(item=>{if(seen.has(item.id))return false;seen.add(item.id);return true;});
+      return json(res,200,{items,months,observedAt:new Date().toISOString(),hasData:items.length>0});
+    } catch(error) { return json(res,error.name==='TimeoutError'?504:error.code==='DAILY_BUDGET'?429:502,{error:error.message||'전월세 자료 조회 중 오류가 발생했습니다.'}); }
+  }
   const pathname=decodeURIComponent(url.pathname==='/'?'/index.html':url.pathname);
   const file=path.resolve(ROOT,'public',`.${pathname}`);
   if(!file.startsWith(path.resolve(ROOT,'public')+path.sep)) return json(res,404,{error:'Not found'});
   return sendFile(res,file);
-});
+}
 function sendFile(res,file) {
   fs.readFile(file,(err,body)=>{if(err){res.writeHead(404);return res.end('Not found');}res.writeHead(200,{'Content-Type':MIME[path.extname(file)]||'application/octet-stream'});res.end(body);});
 }
-server.listen(PORT,()=>console.log(`아파트 실거래 조회 서비스: http://localhost:${PORT}`));
+if(require.main===module)http.createServer(handleRequest).listen(PORT,()=>console.log(`아파트 실거래 조회 서비스: http://localhost:${PORT}`));
+module.exports=handleRequest;

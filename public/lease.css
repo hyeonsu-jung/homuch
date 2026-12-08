@@ -1,0 +1,13 @@
+.result-filters{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:-3px 0 14px;color:#71807a}
+.result-filters label{display:flex;align-items:center;gap:8px;font-size:10px}
+.result-filters select{height:32px;min-width:150px;padding:0 9px;border:1px solid var(--line);border-radius:7px;background:#fff;color:var(--ink);font-size:11px}
+.result-filters p{margin:0;font-size:10px;color:#899490}
+.transaction-tabs{display:inline-flex;align-items:center;padding:3px;border:1px solid var(--line);border-radius:8px;background:#f7f9f7}
+.transaction-tabs button{border:0;border-radius:5px;background:transparent;padding:6px 10px;color:#75817d;font-size:10px}
+.transaction-tabs button.active{background:#fff;color:var(--green);font-weight:600;box-shadow:0 1px 4px rgba(23,37,36,.08)}
+.rent-status{margin:-3px 0 12px;padding:9px 11px;border-radius:7px;background:#edf6f3;color:#4e766b;font-size:10px;line-height:1.5}
+.jeonse-cell{color:#2f776c;font-weight:600;white-space:nowrap}
+.jeonse-cell small{display:block;margin-top:3px;color:#899490;font-size:8px;font-weight:400}
+.table-wrap table{min-width:980px}
+@media(max-width:980px){.table-controls{flex-wrap:wrap;justify-content:flex-end}.result-filters{align-items:flex-start;flex-direction:column}}
+@media(max-width:680px){.result-filters select{min-width:140px}.transaction-tabs button{padding:6px 9px}.area-select select{max-width:168px}.table-wrap table{min-width:980px}}
