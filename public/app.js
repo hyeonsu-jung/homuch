@@ -62,6 +62,8 @@ async function init() {
   $('#rankingList').addEventListener('click',event=>{const button=event.target.closest('[data-ranking-complex]');if(button)visitRankedComplex(button.dataset.code,button.dataset.name,button.dataset.dong,button.dataset.jibun);});
   $('#tableBody').addEventListener('click',handleBuyerCostClick);$('#tableCards').addEventListener('click',handleBuyerCostClick);
   $('#buyerCostDialog').addEventListener('input',calculateBuyerCosts);$('#buyerCostDialog').addEventListener('change',calculateBuyerCosts);
+  $('#buyerCostDialog').querySelectorAll('[data-dialog-close]').forEach(button=>button.addEventListener('click',()=>$('#buyerCostDialog').close()));
+  $('#buyerCostDialog').addEventListener('click',event=>{if(event.target===$('#buyerCostDialog'))$('#buyerCostDialog').close();});
   $('#areaSelect').addEventListener('change', () => { state.area = $('#areaSelect').value; state.page=1; renderDetail(); });
   $('#legalDongFilter').addEventListener('change', () => applyDongFilter($('#legalDongFilter').value));
   $('#saleView').addEventListener('click', () => setTransactionView('sale'));
