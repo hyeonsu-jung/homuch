@@ -11,6 +11,14 @@ const AREA_GROUPS = [
 const state = { regions: [], items: [], rentItems: [], rentLoaded:false, rentPromise:null, complexes: [], selectedKey: '', area: 'all', legalDong:'all', view:'sale', page: 1, pageSize: 10, lastQuery: null, householdInfo: null, complexListExpanded:false, mobileComplexCollapsed:false, favorites:[], recents:[], savedTab:'favorite', newTradeCutoff:'', newTradeIds:null };
 const formatNumber = (n) => new Intl.NumberFormat('ko-KR').format(n);
 const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+async function parseApiJson(response,label){
+  const body=await response.text();
+  try{return JSON.parse(body);}catch{
+    const isHtml=/^\s*(?:<!doctype\s+html|<html|<head|<body)/i.test(body);
+    if(isHtml)throw new Error(`${label} 조회 API가 JSON 대신 웹페이지(HTML)를 반환했습니다 (HTTP ${response.status}). Railway의 최신 배포와 /api 경로 연결을 확인해 주세요.`);
+    throw new Error(`${label} API 응답을 JSON으로 읽지 못했습니다 (HTTP ${response.status}). 잠시 후 다시 시도해 주세요.`);
+  }
+}
 const complexKey = (t) => [t.apartment, t.dong, t.jibun].join('|');
 const monthLabel = (ym) => `${ym.slice(2,4)}.${ym.slice(4)}`;
 const won = (manwon) => manwon == null ? '—' : `${formatNumber(manwon)}만원`;
@@ -44,8 +52,8 @@ function updateComplexPageMeta(complex){
 async function init() {
   setDefaultMonths(6);
   try {
-    const response = await fetch('/regions.json');
-    state.regions = await response.json();
+    const response = await fetch('/regions.json',{cache:'no-store',headers:{Accept:'application/json'}});
+    state.regions = await parseApiJson(response,'지역 목록');
     const cities = [...new Set(state.regions.map(r => r.sido))];
     $('#sido').insertAdjacentHTML('beforeend', cities.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join(''));
   } catch { showNotice('지역 코드 목록을 불러오지 못했습니다. 페이지를 새로고침해 주세요.'); }
@@ -181,7 +189,7 @@ async function loadSeoLanding(){
   if(data.complexName){const complex=state.complexes.find(item=>item.name===data.complexName);if(complex){state.mobileComplexCollapsed=true;selectComplex(complex.key);}}
 }
 async function loadRankings(attempt=0){
-  try{const response=await fetch('/api/rankings',{cache:'no-store'});const data=await response.json();if(!response.ok)throw new Error(data.error||'랭킹을 불러오지 못했습니다.');state.rankings=data;renderRankings();if(data.updating&&attempt<20)setTimeout(()=>loadRankings(attempt+1),15000);}
+  try{const response=await fetch('/api/rankings',{cache:'no-store',headers:{Accept:'application/json'}});const data=await parseApiJson(response,'주간 랭킹');if(!response.ok)throw new Error(data.error||'랭킹을 불러오지 못했습니다.');state.rankings=data;renderRankings();if(data.updating&&attempt<20)setTimeout(()=>loadRankings(attempt+1),15000);}
   catch{$('#rankingList').innerHTML='<p class="ranking-empty">주간 랭킹을 불러오지 못했습니다.</p>';}
 }
 function setRankingCategory(category){
@@ -216,8 +224,8 @@ async function search(event, refresh=false) {
       const chunkFrom=chunk[0],chunkTo=chunk.at(-1),chunkLabel=`${chunkFrom}~${chunkTo}`;
       $('#loadingTitle').textContent=`전체 ${requestedMonths.length}개월 거래 조회 중`;
       $('#loadingDetail').textContent=`현재 ${chunkLabel} 조회 중 · 전체 ${loadedMonths}/${requestedMonths.length}개월 완료`;
-      const response=await fetch(`/api/transactions?${new URLSearchParams({code,from:chunkFrom,to:chunkTo})}`);
-      const data=await response.json();
+      const response=await fetch(`/api/transactions?${new URLSearchParams({code,from:chunkFrom,to:chunkTo})}`,{cache:'no-store',headers:{Accept:'application/json'}});
+      const data=await parseApiJson(response,'아파트 매매');
       if(!response.ok)throw new Error(data.error||`${chunkLabel} 거래 자료를 조회하지 못했습니다.`);
       for(const item of data.items||[]){if(!seen.has(item.id)){seen.add(item.id);mergedItems.push(item);}}
       loadedMonths+=chunk.length;
@@ -400,8 +408,8 @@ async function loadRents(){
   $('#rentStatus').textContent='선택한 기간의 전월세 실거래를 조회하고 있습니다.';$('#rentStatus').classList.remove('hidden');
   state.rentPromise=(async()=>{
     try{
-      const response=await fetch(`/api/rents?${new URLSearchParams({...state.lastQuery,version:'2'})}`);
-      const data=await response.json();
+      const response=await fetch(`/api/rents?${new URLSearchParams({...state.lastQuery,version:'2'})}`,{cache:'no-store',headers:{Accept:'application/json'}});
+      const data=await parseApiJson(response,'전월세');
       if(!response.ok)throw new Error(data.error||'전월세 실거래를 조회하지 못했습니다.');
       state.rentItems=data.items||[];state.rentLoaded=true;
       $('#rentStatus').textContent=state.rentItems.length?`전월세 신고 ${formatNumber(state.rentItems.length)}건 · 전세가율은 유사 면적·최근 거래 기준으로 계산합니다.`:'이 지역·기간에 확인된 전월세 신고가 없습니다.';
