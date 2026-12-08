@@ -169,8 +169,8 @@ async function loadSeoLanding(){
   await search(null);
   if(data.complexName){const complex=state.complexes.find(item=>item.name===data.complexName);if(complex){state.mobileComplexCollapsed=true;selectComplex(complex.key);}}
 }
-async function loadRankings(){
-  try{const response=await fetch('/api/rankings');const data=await response.json();if(!response.ok)throw new Error(data.error||'랭킹을 불러오지 못했습니다.');state.rankings=data;renderRankings();}
+async function loadRankings(attempt=0){
+  try{const response=await fetch('/api/rankings',{cache:'no-store'});const data=await response.json();if(!response.ok)throw new Error(data.error||'랭킹을 불러오지 못했습니다.');state.rankings=data;renderRankings();if(data.updating&&attempt<20)setTimeout(()=>loadRankings(attempt+1),15000);}
   catch{$('#rankingList').innerHTML='<p class="ranking-empty">주간 랭킹을 불러오지 못했습니다.</p>';}
 }
 function setRankingCategory(category){

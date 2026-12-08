@@ -26,6 +26,9 @@ const MIME = { '.html':'text/html; charset=utf-8', '.css':'text/css; charset=utf
 const cache = new Map();
 const inFlight = new Map();
 const dailyUsage = new Map();
+let weeklyRankingRefresh = null;
+let weeklyRankingError = '';
+let weeklyRankingRetryAt = 0;
 let upstreamActive = 0;
 const upstreamSlotWaiters = [];
 let upstreamStartQueue = Promise.resolve();
@@ -489,13 +492,22 @@ async function buildWeeklyRankings(){
 }
 async function getRankings(res){
   const snapshot=await getCache('rankings:weekly');
-  if(!snapshot)return json(res,200,{ready:false,message:'주간 집계를 준비 중입니다. 정기 집계가 완료되면 여기에 표시됩니다.'},'public, s-maxage=300, stale-while-revalidate=1800');
+  if(!snapshot){
+    const canRefresh=Boolean(process.env.RAILWAY_SERVICE_ID)&&Date.now()>=weeklyRankingRetryAt;
+    if(canRefresh)refreshWeeklyRankings().catch(error=>console.error('Weekly ranking refresh failed:',error.message));
+    return json(res,200,{ready:false,updating:canRefresh||Boolean(weeklyRankingRefresh),message:weeklyRankingError|| (process.env.RAILWAY_SERVICE_ID?'이번 주 아파트 흐름을 처음 집계하고 있습니다. 잠시 후 자동으로 표시됩니다.':'주간 집계를 준비 중입니다. 정기 집계가 완료되면 여기에 표시됩니다.')});
+  }
   return json(res,200,snapshot,'public, s-maxage=1800, stale-while-revalidate=21600');
+}
+function refreshWeeklyRankings(){
+  if(weeklyRankingRefresh)return weeklyRankingRefresh;
+  weeklyRankingRefresh=(async()=>{try{console.log('Weekly ranking refresh started.');const snapshot=await buildWeeklyRankings();await setCache('rankings:weekly',snapshot);weeklyRankingError='';weeklyRankingRetryAt=0;console.log('Weekly ranking refresh completed:',snapshot.generatedAt);return snapshot;}catch(error){weeklyRankingError='주간 자료를 갱신하지 못했습니다. 인증키와 API 일일 호출 한도를 확인해 주세요.';weeklyRankingRetryAt=Date.now()+15*60_000;throw error;}})().finally(()=>{weeklyRankingRefresh=null;});
+  return weeklyRankingRefresh;
 }
 async function updateRankings(req,res){
   const secret=process.env.CRON_SECRET;
   if(!secret||req.headers.authorization!==`Bearer ${secret}`)return json(res,401,{error:'Unauthorized'});
-  try{const snapshot=await buildWeeklyRankings();await setCache('rankings:weekly',snapshot);return json(res,200,{ok:true,generatedAt:snapshot.generatedAt,rankingCounts:Object.fromEntries(Object.entries(snapshot.rankings).map(([key,list])=>[key,list.length]))});}
+  try{const snapshot=await refreshWeeklyRankings();return json(res,200,{ok:true,generatedAt:snapshot.generatedAt,rankingCounts:Object.fromEntries(Object.entries(snapshot.rankings).map(([key,list])=>[key,list.length]))});}
   catch(error){console.error('Weekly ranking update failed:',error.message);return json(res,error.code==='DAILY_BUDGET'?429:502,{error:error.message||'주간 랭킹 갱신에 실패했습니다.'});}
 }
 function formatSitemap(){
@@ -554,5 +566,13 @@ async function handleRequest(req,res) {
 function sendFile(res,file) {
   fs.readFile(file,(err,body)=>{if(err){res.writeHead(404);return res.end('Not found');}res.writeHead(200,{'Content-Type':MIME[path.extname(file)]||'application/octet-stream'});res.end(body);});
 }
-if(require.main===module)http.createServer(handleRequest).listen(PORT,'0.0.0.0',()=>console.log(`아파트 실거래 조회 서비스가 0.0.0.0:${PORT}에서 실행 중입니다.`));
+function msUntilKoreaMidnight(){
+  const now=new Date(),next=new Date(now);next.setUTCHours(15,0,0,0);if(next<=now)next.setUTCDate(next.getUTCDate()+1);return next-now;
+}
+function scheduleRailwayRankings(){
+  if(!process.env.RAILWAY_SERVICE_ID)return;
+  const schedule=()=>setTimeout(()=>refreshWeeklyRankings().catch(error=>console.error('Scheduled weekly ranking refresh failed:',error.message)).finally(schedule),msUntilKoreaMidnight());
+  getCache('rankings:weekly').then(snapshot=>snapshot?null:refreshWeeklyRankings()).catch(error=>console.error('Initial weekly ranking refresh failed:',error.message)).finally(schedule);
+}
+if(require.main===module)http.createServer(handleRequest).listen(PORT,'0.0.0.0',()=>{console.log(`아파트 실거래 조회 서비스가 0.0.0.0:${PORT}에서 실행 중입니다.`);scheduleRailwayRankings();});
 module.exports=handleRequest;
