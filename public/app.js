@@ -7,7 +7,7 @@ const AREA_GROUPS = [
   {id:'20p',label:'전용 20평대 (66–99㎡)',min:66.12,max:99.17},
   {id:'30p',label:'전용 30평대 (99–132㎡)',min:99.17,max:132.23}
 ];
-const state = { regions: [], items: [], rentItems: [], rentLoaded:false, rentPromise:null, complexes: [], selectedKey: '', area: 'all', legalDong:'all', view:'sale', page: 1, pageSize: 10, lastQuery: null, householdInfo: null };
+const state = { regions: [], items: [], rentItems: [], rentLoaded:false, rentPromise:null, complexes: [], selectedKey: '', area: 'all', legalDong:'all', view:'sale', page: 1, pageSize: 10, lastQuery: null, householdInfo: null, complexListExpanded:false, mobileComplexCollapsed:false };
 const formatNumber = (n) => new Intl.NumberFormat('ko-KR').format(n);
 const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const complexKey = (t) => [t.apartment, t.dong, t.jibun].join('|');
@@ -25,7 +25,9 @@ async function init() {
   $('#sido').addEventListener('change', updateDistricts);
   $('#searchForm').addEventListener('submit', search);
   document.querySelectorAll('[data-months]').forEach(button => button.addEventListener('click', () => setDefaultMonths(Number(button.dataset.months))));
-  $('#complexQuery').addEventListener('input', renderComplexes);
+  $('#complexQuery').addEventListener('input', () => { state.mobileComplexCollapsed=false; state.complexListExpanded=false; renderComplexes(); });
+  $('#complexMore').addEventListener('click', () => { state.complexListExpanded=!state.complexListExpanded; renderComplexes(); });
+  $('#complexSelectionSummary').addEventListener('click', () => { state.mobileComplexCollapsed=false; state.complexListExpanded=false; renderComplexes(); $('#complexQuery').focus({preventScroll:true}); });
   $('#areaSelect').addEventListener('change', () => { state.area = $('#areaSelect').value; state.page=1; renderDetail(); });
   $('#legalDongFilter').addEventListener('change', () => applyDongFilter($('#legalDongFilter').value));
   $('#saleView').addEventListener('click', () => setTransactionView('sale'));
@@ -69,6 +71,7 @@ async function search(event, refresh=false) {
     if(!response.ok) throw new Error(data.error||'거래 자료를 조회하지 못했습니다.');
     state.items=data.items; state.region=data.region; state.months=data.months; state.observedAt=data.observedAt;
     state.householdInfo=data.householdInfo||null;
+    state.complexListExpanded=false;state.mobileComplexCollapsed=false;
     state.rentItems=[];state.rentLoaded=false;state.rentPromise=null;state.view='sale';state.legalDong='all';
     state.selectedKey=''; state.area='all'; state.page=1; $('#complexQuery').value=''; $('#legalDongFilter').value='all'; $('#showCanceled').checked=false; $('#sort').value='date-desc';
     buildComplexes(); renderResults();
@@ -103,7 +106,8 @@ function updateDongOptions(){
 }
 function filteredComplexes(){
   const query=$('#complexQuery').value.trim().toLocaleLowerCase('ko');
-  return state.complexes.filter(c=>(state.legalDong==='all'||c.dong===state.legalDong)&&`${c.name} ${c.dong} ${c.jibun}`.toLocaleLowerCase('ko').includes(query));
+  return state.complexes.filter(c=>(state.legalDong==='all'||c.dong===state.legalDong)&&`${c.name} ${c.dong} ${c.jibun}`.toLocaleLowerCase('ko').includes(query))
+    .sort((a,b)=>((state.view==='rent'?b.rentItems.length:b.items.length)-(state.view==='rent'?a.rentItems.length:a.items.length))||(b.households||0)-(a.households||0)||a.name.localeCompare(b.name,'ko'));
 }
 function applyDongFilter(value){
   state.legalDong=value;state.page=1;
@@ -148,14 +152,24 @@ function selectComplex(key) {
 }
 function renderComplexes() {
   const list=filteredComplexes();
+  const selected=state.complexes.find(c=>c.key===state.selectedKey);
+  const collapsed=state.mobileComplexCollapsed&&Boolean(selected);
+  const mobile=window.matchMedia('(max-width: 680px)').matches;
+  const shown=mobile&&!state.complexListExpanded?list.slice(0,5):list;
+  $('#complexPanel').classList.toggle('mobile-collapsed',collapsed);
+  $('#complexSelectionSummary').classList.toggle('visible',collapsed);
+  $('#complexSelectionSummary').setAttribute('aria-expanded',String(!collapsed));
+  $('#complexSelectionName').textContent=selected?`${selected.name}${selected.dong?` · ${selected.dong}`:''}`:'단지를 선택해 주세요';
+  $('#complexMore').classList.toggle('visible',!collapsed&&mobile&&list.length>5);
+  $('#complexMore').textContent=state.complexListExpanded?'접기':`단지 전체 보기 (총 ${formatNumber(list.length)}개)`;
   $('#complexTotal').textContent=list.length;
   const householdNotice=$('#householdNotice');
   householdNotice.classList.toggle('hidden',!state.householdInfo?.message);
   householdNotice.classList.toggle('authorization-required',state.householdInfo?.status==='authorization-required');
   if(state.householdInfo?.status==='authorization-required') householdNotice.innerHTML='세대수 표시를 사용하려면 공공데이터포털에서 <a href="https://www.data.go.kr/data/15057332/openapi.do" target="_blank" rel="noreferrer">공동주택 단지 목록</a> 및 <a href="https://www.data.go.kr/data/15058453/openapi.do" target="_blank" rel="noreferrer">공동주택 기본 정보</a> API 활용 신청이 필요합니다.';
   else householdNotice.textContent=state.householdInfo?.message||'';
-  $('#complexList').innerHTML=list.length ? list.map(c=>{const count=state.view==='rent'?c.rentItems.length:c.items.length;return `<button class="complex-option ${c.key===state.selectedKey?'active':''}" data-key="${escapeHtml(c.key)}"><strong><span class="complex-name">${escapeHtml(c.name)}</span><span class="household-count ${c.households==null?'missing':''}">${c.households==null?'세대수 —':`${formatNumber(c.households)}세대`}</span></strong><small><span class="complex-location">${escapeHtml([c.dong,c.jibun&&`${c.jibun}번지`].filter(Boolean).join(' · ')||'위치 정보 미제공')}</span><span class="option-count">${count}건</span></small></button>`}).join('') : '<div class="list-empty">검색된 단지가 없습니다.</div>';
-  $('#complexList').querySelectorAll('[data-key]').forEach(button=>button.addEventListener('click',()=>selectComplex(button.dataset.key)));
+  $('#complexList').innerHTML=shown.length ? shown.map(c=>{const count=state.view==='rent'?c.rentItems.length:c.items.length;return `<button class="complex-option ${c.key===state.selectedKey?'active':''}" data-key="${escapeHtml(c.key)}"><strong><span class="complex-name">${escapeHtml(c.name)}</span><span class="household-count ${c.households==null?'missing':''}">${c.households==null?'세대수 —':`${formatNumber(c.households)}세대`}</span></strong><small><span class="complex-location">${escapeHtml([c.dong,c.jibun&&`${c.jibun}번지`].filter(Boolean).join(' · ')||'위치 정보 미제공')}</span><span class="option-count">${count}건</span></small></button>`}).join('') : '<div class="list-empty">검색된 단지가 없습니다.</div>';
+  $('#complexList').querySelectorAll('[data-key]').forEach(button=>button.addEventListener('click',()=>{state.mobileComplexCollapsed=true;state.complexListExpanded=false;selectComplex(button.dataset.key);}));
 }
 function matchesArea(area){
   if(state.area==='all')return true;

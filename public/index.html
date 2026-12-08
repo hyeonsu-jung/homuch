@@ -60,11 +60,13 @@
         </div>
 
         <div class="explorer-grid">
-          <aside class="complex-panel card">
+          <aside id="complexPanel" class="complex-panel card">
             <div class="card-heading"><div><span class="step-mark">02</span><h3>단지 선택</h3></div><span id="complexTotal" class="count-chip">0</span></div>
+            <button id="complexSelectionSummary" class="complex-selection-summary" type="button" aria-expanded="true"><span id="complexSelectionName">단지를 선택해 주세요</span><span>변경⌄</span></button>
             <label class="complex-search"><span aria-hidden="true">⌕</span><input id="complexQuery" type="search" placeholder="단지명 검색"></label>
             <div id="householdNotice" class="household-notice hidden"></div>
             <div id="complexList" class="complex-list"></div>
+            <button id="complexMore" class="complex-more" type="button">단지 전체 보기</button>
           </aside>
 
           <div class="analysis-column">

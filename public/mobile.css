@@ -11,6 +11,7 @@
 .trade-kind{padding:4px 7px;border-radius:5px;background:#f1f5f3;color:#586762}
 .trade-card-meta{display:flex;flex-wrap:wrap;gap:6px 12px;border-top:1px solid #eff2ef;margin-top:10px;padding-top:9px;color:#697772;font-size:11px;line-height:1.5}
 .trade-card-meta span{white-space:nowrap}
+.complex-selection-summary,.complex-more{display:none}
 @media(max-width:680px){
   .search-button{grid-column:1/-1;min-height:44px;height:44px}
   .field{font-size:12px}
@@ -29,6 +30,12 @@
   .household-count{font-size:11px;padding:4px 6px}
   .complex-search{min-height:44px}
   .complex-search input{width:100%}
+  .complex-selection-summary.visible{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:44px;margin-top:10px;padding:9px 11px;border:1px solid #dce8e3;border-radius:8px;background:#f4f8f6;color:var(--ink);font-size:12px;text-align:left}
+  .complex-selection-summary span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+  .complex-selection-summary span:last-child{flex:none;color:var(--green);font-weight:600}
+  .complex-panel.mobile-collapsed>.card-heading{display:none}
+  .complex-panel.mobile-collapsed .complex-search,.complex-panel.mobile-collapsed .household-notice,.complex-panel.mobile-collapsed .complex-list,.complex-panel.mobile-collapsed .complex-more{display:none}
+  .complex-more.visible{display:block;width:100%;min-height:42px;margin-top:7px;border:1px solid #dce8e3;border-radius:8px;background:#f4f8f6;color:var(--green-dark);font-size:12px;font-weight:600}
   .trend-heading{align-items:stretch;flex-direction:column;gap:12px}
   .trend-heading>div{width:100%;align-items:flex-start}
   .trend-heading p{max-width:none;line-height:1.55;font-size:12px}
