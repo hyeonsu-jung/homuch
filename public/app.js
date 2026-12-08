@@ -8,7 +8,7 @@ const AREA_GROUPS = [
   {id:'30p',label:'전용 30평대 (99–132㎡)',min:99.17,max:132.23},
   {id:'30pplus',label:'전용 30평 이상 (99㎡+)',min:99.17,max:Infinity}
 ];
-const state = { regions: [], items: [], rentItems: [], rentLoaded:false, rentPromise:null, complexes: [], selectedKey: '', area: 'all', legalDong:'all', view:'sale', page: 1, pageSize: 10, lastQuery: null, householdInfo: null, complexListExpanded:false, mobileComplexCollapsed:false, favorites:[], recents:[], newTradeCutoff:'', newTradeIds:null };
+const state = { regions: [], items: [], rentItems: [], rentLoaded:false, rentPromise:null, complexes: [], selectedKey: '', area: 'all', legalDong:'all', view:'sale', page: 1, pageSize: 10, lastQuery: null, householdInfo: null, complexListExpanded:false, mobileComplexCollapsed:false, favorites:[], recents:[], savedTab:'favorite', newTradeCutoff:'', newTradeIds:null };
 const formatNumber = (n) => new Intl.NumberFormat('ko-KR').format(n);
 const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const complexKey = (t) => [t.apartment, t.dong, t.jibun].join('|');
@@ -112,8 +112,11 @@ function currentComplexRecord(complex){
 }
 function renderSavedCollections(){
   const section=$('#savedSection');if(!section)return;
-  const render=(items,type)=>items.length?items.map(item=>`<div class="saved-item"><button class="saved-open" type="button" data-saved-type="${type}" data-saved-id="${escapeHtml(encodeURIComponent(savedId(item)))}"><span><strong>${escapeHtml(item.name)}</strong><small>${escapeHtml(`${item.sido||''} ${item.sigungu||''} ${item.dong||''}`.trim())}</small></span>${type==='favorite'&&item.newCount?`<em>${formatNumber(item.newCount)}건 새 거래</em>`:''}</button><button class="saved-remove" type="button" data-saved-remove="${type}" data-saved-id="${escapeHtml(encodeURIComponent(savedId(item)))}" aria-label="목록에서 삭제">×</button></div>`).join(''):'<p class="saved-empty">아직 저장된 단지가 없습니다.</p>';
-  $('#favoriteList').innerHTML=render(state.favorites,'favorite');$('#recentList').innerHTML=render(state.recents,'recent');
+  if(state.savedTab==='favorite'&&!state.favorites.length&&state.recents.length)state.savedTab='recent';
+  const render=(items,type)=>items.length?items.map(item=>`<div class="saved-pill"><button class="saved-open" type="button" data-saved-type="${type}" data-saved-id="${escapeHtml(encodeURIComponent(savedId(item)))}" title="${escapeHtml(`${item.sido||''} ${item.sigungu||''} ${item.name}${item.dong?` · ${item.dong}`:''}`.trim())}"><span class="saved-pill-name">${type==='favorite'?'★ ':''}${escapeHtml(item.name)}${item.dong?` · ${escapeHtml(item.dong)}`:''}</span>${type==='favorite'&&item.newCount?`<em>${formatNumber(item.newCount)}</em>`:''}</button><button class="saved-remove" type="button" data-saved-remove="${type}" data-saved-id="${escapeHtml(encodeURIComponent(savedId(item)))}" aria-label="${escapeHtml(item.name)} 삭제">×</button></div>`).join(''):'<span class="saved-empty">저장된 단지가 없습니다.</span>';
+  const activeItems=state.savedTab==='favorite'?state.favorites:state.recents;
+  document.querySelectorAll('[data-saved-tab]').forEach(button=>{const tab=button.dataset.savedTab;button.classList.toggle('active',tab===state.savedTab);button.setAttribute('aria-pressed',String(tab===state.savedTab));button.innerHTML=`${tab==='favorite'?'관심 단지':'최근 본 단지'} <span>${tab==='favorite'?state.favorites.length:state.recents.length}</span>`;});
+  $('#savedList').innerHTML=render(activeItems,state.savedTab);
   section.classList.toggle('hidden',!state.favorites.length&&!state.recents.length);
 }
 function recordRecent(complex){
@@ -157,6 +160,7 @@ async function visitSavedRecord(record){
   $('#results').scrollIntoView({behavior:'smooth',block:'start'});
 }
 function handleSavedClick(event){
+  const tab=event.target.closest('[data-saved-tab]');if(tab){state.savedTab=tab.dataset.savedTab;renderSavedCollections();return;}
   const remove=event.target.closest('[data-saved-remove]');
   if(remove){const type=remove.dataset.savedRemove,id=decodeURIComponent(remove.dataset.savedId);if(type==='favorite')state.favorites=state.favorites.filter(item=>savedId(item)!==id);else state.recents=state.recents.filter(item=>savedId(item)!==id);persistSavedCollections();renderSavedCollections();renderComplexes();return;}
   const button=event.target.closest('[data-saved-type]');if(!button)return;
