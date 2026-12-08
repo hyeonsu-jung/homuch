@@ -78,16 +78,16 @@ async function search(event, refresh=false) {
   state.lastQuery={code,from,to}; clearNotice(); $('#results').classList.add('hidden'); $('#welcome').classList.add('hidden'); $('#loading').classList.remove('hidden','loading-inline');
   state.items=[];state.rentItems=[];state.rentLoaded=false;state.rentPromise=null;state.view='sale';state.legalDong='all';state.householdInfo=null;state.selectedKey='';state.area='all';state.page=1;
   $('#complexQuery').value='';$('#legalDongFilter').value='all';$('#showCanceled').checked=false;$('#sort').value='date-desc';
-  $('#loadingTitle').textContent='거래 내역을 확인하고 있어요';
-  $('#loadingDetail').textContent=`최근 자료부터 3개월씩 나누어 확인합니다. (0/${requestedMonths.length}개월 완료)`;
+  $('#loadingTitle').textContent=`전체 ${requestedMonths.length}개월 거래 조회 중`;
+  $('#loadingDetail').textContent=`조회 범위 ${from}~${to} · 최신 월부터 순서대로 확인합니다 (0/${requestedMonths.length}개월 완료)`;
   let displayed=false,loadedMonths=0;
   const mergedItems=[],seen=new Set();
   try {
     state.complexListExpanded=false;state.mobileComplexCollapsed=false;
     for(const chunk of chunks){
       const chunkFrom=chunk[0],chunkTo=chunk.at(-1),chunkLabel=`${chunkFrom}~${chunkTo}`;
-      $('#loadingTitle').textContent=`최근 ${chunk.length}개월 거래 자료 확인 중`;
-      $('#loadingDetail').textContent=`${loadedMonths}/${requestedMonths.length}개월 확인 완료 · ${chunkLabel}`;
+      $('#loadingTitle').textContent=`전체 ${requestedMonths.length}개월 거래 조회 중`;
+      $('#loadingDetail').textContent=`현재 ${chunkLabel} 조회 중 · 전체 ${loadedMonths}/${requestedMonths.length}개월 완료`;
       const response=await fetch(`/api/transactions?${new URLSearchParams({code,from:chunkFrom,to:chunkTo})}`);
       const data=await response.json();
       if(!response.ok)throw new Error(data.error||`${chunkLabel} 거래 자료를 조회하지 못했습니다.`);
@@ -95,7 +95,7 @@ async function search(event, refresh=false) {
       loadedMonths+=chunk.length;
       state.items=mergedItems;state.region=data.region;state.months=requestedMonths.map(value=>value.replace('-',''));state.observedAt=data.observedAt;
       state.householdInfo=data.householdInfo||state.householdInfo;
-      $('#loadingDetail').textContent=`거래 ${formatNumber(mergedItems.length)}건 표시 · ${loadedMonths}/${requestedMonths.length}개월 확인`;
+      $('#loadingDetail').textContent=`조회 범위 ${from}~${to} · ${loadedMonths}/${requestedMonths.length}개월 완료 · 거래 ${formatNumber(mergedItems.length)}건 표시`;
       buildComplexes();renderResults();displayed=true;$('#loading').classList.add('loading-inline');
     }
     if(!mergedItems.length)showNotice('선택한 지역과 기간에는 확인된 거래가 없습니다. 다른 기간을 선택해 보세요.',true);
