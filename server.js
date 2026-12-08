@@ -222,14 +222,17 @@ function normalizeRent(row,region) {
   const depositManwon=amount('보증금액','deposit');
   const monthlyManwon=amount('월세금액','monthlyRent');
   const cancellation=field(row,'해제여부','cdealType').toUpperCase();
+  const contractPeriod=field(row,'계약기간','contractTerm');
+  const contractType=field(row,'계약구분','contractType');
+  const renewalRight=field(row,'갱신요구권사용','useRRRight');
   return {
-    id:[region.code,date,apartment,dong,jibun,area,depositManwon,monthlyManwon,field(row,'계약기간')].join('|'),
+    id:[region.code,date,apartment,dong,jibun,area,depositManwon,monthlyManwon,contractPeriod,contractType,renewalRight].join('|'),
     date,year,month,day,apartment,dong,jibun,
     location:[region.sido,region.sigungu,dong,jibun&&`${jibun}번지`].filter(Boolean).join(' '),
     depositManwon,monthlyManwon,area:Number.isFinite(area)?area:null,
     floor:field(row,'층','floor'),buildYear:field(row,'건축년도','buildYear'),
-    type:monthlyManwon>0?'월세':'전세',contractType:field(row,'계약구분'),contractPeriod:field(row,'계약기간'),
-    renewalRight:field(row,'갱신요구권사용'),previousDepositManwon:amount('종전계약보증금'),previousMonthlyManwon:amount('종전계약월세'),
+    type:monthlyManwon>0?'월세':'전세',contractType,contractPeriod,
+    renewalRight,previousDepositManwon:amount('종전계약보증금','preDeposit'),previousMonthlyManwon:amount('종전계약월세','preMonthlyRent'),
     canceled:cancellation==='Y'||cancellation==='O',regionCode:field(row,'지역코드','sggCd'),raw:row
   };
 }

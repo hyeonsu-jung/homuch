@@ -269,7 +269,7 @@ async function loadRents(){
   $('#rentStatus').textContent='선택한 기간의 전월세 실거래를 조회하고 있습니다.';$('#rentStatus').classList.remove('hidden');
   state.rentPromise=(async()=>{
     try{
-      const response=await fetch(`/api/rents?${new URLSearchParams(state.lastQuery)}`);
+      const response=await fetch(`/api/rents?${new URLSearchParams({...state.lastQuery,version:'2'})}`);
       const data=await response.json();
       if(!response.ok)throw new Error(data.error||'전월세 실거래를 조회하지 못했습니다.');
       state.rentItems=data.items||[];state.rentLoaded=true;
