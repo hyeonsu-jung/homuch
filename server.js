@@ -577,7 +577,7 @@ async function handleRequest(req,res) {
   return sendFile(res,file);
 }
 function sendFile(res,file) {
-  fs.readFile(file,(err,body)=>{if(err){res.writeHead(404);return res.end('Not found');}res.writeHead(200,{'Content-Type':MIME[path.extname(file)]||'application/octet-stream'});res.end(body);});
+  fs.readFile(file,(err,body)=>{if(err){res.writeHead(404);return res.end('Not found');}const extension=path.extname(file);const headers={'Content-Type':MIME[extension]||'application/octet-stream'};if(extension==='.js'||extension==='.html')headers['Cache-Control']='no-store';res.writeHead(200,headers);res.end(body);});
 }
 function msUntilKoreaMidnight(){
   const now=new Date(),next=new Date(now);next.setUTCHours(15,0,0,0);if(next<=now)next.setUTCDate(next.getUTCDate()+1);return next-now;
