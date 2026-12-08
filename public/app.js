@@ -8,7 +8,7 @@ const AREA_GROUPS = [
   {id:'30p',label:'전용 30평대 (99–132㎡)',min:99.17,max:132.23},
   {id:'30pplus',label:'전용 30평 이상 (99㎡+)',min:99.17,max:Infinity}
 ];
-const state = { regions: [], items: [], rentItems: [], rentLoaded:false, rentPromise:null, complexes: [], selectedKey: '', area: 'all', legalDong:'all', view:'sale', page: 1, pageSize: 10, lastQuery: null, householdInfo: null, complexListExpanded:false, mobileComplexCollapsed:false, favorites:[], recents:[], savedTab:'favorite', newTradeCutoff:'', newTradeIds:null };
+const state = { regions: [], items: [], rentItems: [], rentLoaded:false, rentPromise:null, complexes: [], selectedKey: '', area: 'all', legalDong:'all', view:'sale', page: 1, pageSize: 10, lastQuery: null, householdInfo: null, complexListExpanded:false, mobileComplexCollapsed:false, favorites:[], recents:[], savedTab:'favorite', newTradeCutoff:'', newTradeIds:null, rankings:null, rankingCategory:'high', selectedRankingKey:'' };
 const formatNumber = (n) => new Intl.NumberFormat('ko-KR').format(n);
 const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 async function parseApiJson(response,label){
@@ -21,7 +21,11 @@ async function parseApiJson(response,label){
 }
 const complexKey = (t) => [t.apartment, t.dong, t.jibun].join('|');
 const monthLabel = (ym) => `${ym.slice(2,4)}.${ym.slice(4)}`;
-const won = (manwon) => manwon == null ? '—' : `${formatNumber(manwon)}만원`;
+const won = (manwon) => {
+  if(!Number.isFinite(Number(manwon)))return '—';
+  const amount=Number(manwon);
+  return amount>=10000?`${new Intl.NumberFormat('ko-KR',{maximumFractionDigits:1}).format(Math.round(amount/1000)/10)}억`:`${formatNumber(Math.round(amount))}만원`;
+};
 const CITY_SLUGS={'서울특별시':'seoul','부산광역시':'busan','대구광역시':'daegu','인천광역시':'incheon','광주광역시':'gwangju','대전광역시':'daejeon','울산광역시':'ulsan','세종특별자치시':'sejong','경기도':'gyeonggi','강원특별자치도':'gangwon','충청북도':'chungbuk','충청남도':'chungnam','전북특별자치도':'jeonbuk','전라남도':'jeonnam','경상북도':'gyeongbuk','경상남도':'gyeongnam','제주특별자치도':'jeju'};
 const DISTRICT_SLUGS={'종로구':'jongno','중구':'jung','용산구':'yongsan','성동구':'seongdong','광진구':'gwangjin','동대문구':'dongdaemun','중랑구':'jungnang','성북구':'seongbuk','강북구':'gangbuk','도봉구':'dobong','노원구':'nowon','은평구':'eunpyeong','서대문구':'seodaemun','마포구':'mapo','양천구':'yangcheon','강서구':'gangseo','구로구':'guro','금천구':'geumcheon','영등포구':'yeongdeungpo','동작구':'dongjak','관악구':'gwanak','서초구':'seocho','강남구':'gangnam','송파구':'songpa','강동구':'gangdong','성남시 분당구':'bundang','수원시 영통구':'yeongtong','부천시 원미구':'wonmi','해운대구':'haeundae','수영구':'suyeong'};
 function hangulSlug(value){
@@ -67,7 +71,9 @@ async function init() {
   $('#favoriteToggle').addEventListener('click',toggleFavorite);
   $('#savedSection').addEventListener('click',handleSavedClick);
   $('#rankingPanel').addEventListener('click',event=>{const button=event.target.closest('[data-ranking]');if(button)setRankingCategory(button.dataset.ranking);});
-  $('#rankingList').addEventListener('click',event=>{const button=event.target.closest('[data-ranking-complex]');if(button)visitRankedComplex(button.dataset.code,button.dataset.name,button.dataset.dong,button.dataset.jibun);});
+  $('#rankingList').addEventListener('click',event=>{const button=event.target.closest('[data-ranking-complex]');if(button){state.selectedRankingKey=button.dataset.rankingKey;renderRankings();}});
+  $('#previewSave').addEventListener('click',toggleRankingFavorite);
+  $('#previewOpenDetails').addEventListener('click',openRankingDetails);
   $('#tableBody').addEventListener('click',handleBuyerCostClick);$('#tableCards').addEventListener('click',handleBuyerCostClick);
   $('#buyerCostDialog').addEventListener('input',calculateBuyerCosts);$('#buyerCostDialog').addEventListener('change',calculateBuyerCosts);
   $('#buyerCostDialog').querySelectorAll('[data-dialog-close]').forEach(button=>button.addEventListener('click',()=>$('#buyerCostDialog').close()));
@@ -193,15 +199,53 @@ async function loadRankings(attempt=0){
   catch{$('#rankingList').innerHTML='<p class="ranking-empty">주간 랭킹을 불러오지 못했습니다.</p>';}
 }
 function setRankingCategory(category){
-  state.rankingCategory=category;document.querySelectorAll('[data-ranking]').forEach(button=>button.classList.toggle('active',button.dataset.ranking===category));renderRankings();
+  state.rankingCategory=category;state.selectedRankingKey='';document.querySelectorAll('[data-ranking]').forEach(button=>button.classList.toggle('active',button.dataset.ranking===category));renderRankings();
 }
 function renderRankings(){
   const data=state.rankings;if(!data)return;
   const updated=data.generatedAt?`업데이트 ${new Intl.DateTimeFormat('ko-KR',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}).format(new Date(data.generatedAt))}`:'집계 준비 중';
   $('#rankingUpdated').textContent=data.updating?`${updated} · 새 자료 갱신 중`:updated;
   const category=state.rankingCategory||'high',items=data.rankings?.[category]||[];
-  if(!data.ready||!items.length){$('#rankingList').innerHTML=`<p class="ranking-empty">${escapeHtml(data.refreshMessage||data.message||'이번 주 조건에 맞는 신고가 없습니다.')}</p>`;return;}
-  $('#rankingList').innerHTML=items.slice(0,10).map((item,index)=>`<button class="ranking-item" type="button" data-ranking-complex data-code="${escapeHtml(item.code)}" data-name="${escapeHtml(item.name)}" data-dong="${escapeHtml(item.dong)}" data-jibun="${escapeHtml(item.jibun)}"><span class="ranking-number">${String(index+1).padStart(2,'0')}</span><span class="ranking-main"><strong>${escapeHtml(item.name)}</strong><small>${escapeHtml(`${item.sido} ${item.sigungu} ${item.dong||''}`.trim())} · ${escapeHtml(item.date||`${item.count}건`)}</small></span><span class="ranking-value">${escapeHtml(item.value||won(item.amountManwon))}</span></button>`).join('');
+  if(!data.ready||!items.length){$('#rankingList').innerHTML=`<p class="ranking-empty">${escapeHtml(data.refreshMessage||data.message||'이번 주 조건에 맞는 신고가 없습니다.')}</p>`;state.selectedRankingKey='';renderRankingPreview(null,category);return;}
+  const selected=items.find(item=>rankingItemKey(item)===state.selectedRankingKey)||items[0];state.selectedRankingKey=rankingItemKey(selected);
+  $('#rankingList').innerHTML=items.slice(0,10).map((item,index)=>{const key=rankingItemKey(item),value=category==='volume'?`${item.count||0}건`:won(item.amountManwon);return `<button class="ranking-item ${key===state.selectedRankingKey?'is-selected':''}" type="button" data-ranking-complex data-ranking-key="${escapeHtml(key)}" aria-pressed="${key===state.selectedRankingKey}"><span class="ranking-number">${String(index+1).padStart(2,'0')}</span><span class="ranking-main"><strong>${escapeHtml(item.name)}</strong><small>${escapeHtml(`${item.sido} ${item.sigungu} ${item.dong||''}`.trim())}</small></span><span class="ranking-value">${escapeHtml(value)}</span></button>`;}).join('');
+  renderRankingPreview(selected,category);
+}
+function rankingItemKey(item){return [item.code,item.name,item.dong,item.jibun,item.area||''].join('|');}
+function renderRankingPreview(item,category='high'){
+  const title=$('#previewTitle'),location=$('#previewLocation'),price=$('#previewPrice'),change=$('#previewChange'),save=$('#previewSave'),details=$('#previewOpenDetails');
+  if(!item){title.textContent='이번 주 대표 단지';location.textContent='랭킹에서 단지를 선택하세요.';price.textContent='—';change.textContent=state.rankings?.message||'랭킹 집계 중';save.disabled=true;details.disabled=true;$('#previewTradeCount').textContent='선택 단지의 신고 흐름';$('#previewChart').innerHTML=`<p class="preview-placeholder">${escapeHtml(state.rankings?.message||'주간 랭킹을 불러오고 있습니다.')}</p>`;return;}
+  title.innerHTML=`${escapeHtml(item.name)} <span>${item.dong?`· ${escapeHtml(item.dong)}`:''}</span>`;
+  location.textContent=`${item.sido} ${item.sigungu}${item.dong?` ${item.dong}`:''}`;
+  price.textContent=won(item.amountManwon);
+  if(category==='volume')change.textContent=`최근 7일 거래 ${item.count||0}건`;
+  else if(category==='drop')change.textContent=`급락 · 직전 거래 대비 ${signedAmount(item.changeManwon||0)}${Number.isFinite(item.changePercent)?` (${item.changePercent.toFixed(1)}%)`:''}`;
+  else {const badge=category==='high'?'신고가':'신저가';change.textContent=`${badge}${Number.isFinite(item.changeManwon)&&item.changeManwon!==0?` · 직전 거래 대비 ${signedAmount(item.changeManwon)}${Number.isFinite(item.changePercent)?` (${item.changePercent>0?'+':''}${item.changePercent.toFixed(1)}%)`:''}`:''}`;}
+  change.className=`preview-change ${category==='drop'?'is-drop':category==='high'?'is-high':''}`;
+  const favorite=state.favorites.some(saved=>saved.code===item.code&&saved.name===item.name&&saved.dong===item.dong&&saved.jibun===item.jibun);
+  save.disabled=false;save.classList.toggle('is-saved',favorite);save.textContent=favorite?'★ 저장됨':'☆ 저장';details.disabled=false;
+  $('#previewTradeCount').textContent=`${item.series?.reduce((sum,row)=>sum+row.count,0)||0}건 거래 · 전용 ${item.area?item.area.toFixed(2)+'㎡':'면적 전체'}`;
+  renderRankingChart(item.series||[]);
+}
+function renderRankingChart(series){
+  const host=$('#previewChart'),points=series.map((row,index)=>({...row,index})).filter(row=>Number.isFinite(row.average));
+  if(!points.length){host.innerHTML='<p class="preview-placeholder">선택한 단지의 최근 6개월 시세 자료가 없습니다.</p>';return;}
+  const width=760,height=230,left=64,right=16,top=18,bottom=34,innerW=width-left-right,innerH=height-top-bottom;
+  const values=points.map(point=>point.average),low=Math.min(...values),high=Math.max(...values),pad=Math.max((high-low)*.14,high*.035,1000),min=low-pad,max=high+pad,range=max-min;
+  const x=index=>left+(series.length<=1?innerW/2:index*innerW/Math.max(1,series.length-1)),y=value=>top+innerH-(value-min)/range*innerH;
+  const linePoints=points.map(point=>`${x(point.index)},${y(point.average)}`).join(' '),first=points[0],last=points.at(-1),area=`${x(first.index)},${top+innerH} ${linePoints} ${x(last.index)},${top+innerH}`;
+  const grid=[0,1,2,3].map(i=>{const value=max-range*i/3,yy=y(value);return `<line x1="${left}" x2="${width-right}" y1="${yy}" y2="${yy}" stroke="#eeeae4"/><text x="${left-10}" y="${yy+4}" text-anchor="end" class="preview-axis">${escapeHtml(won(value))}</text>`;}).join('');
+  const labels=[0,Math.floor((series.length-1)/2),series.length-1].filter((value,index,array)=>array.indexOf(value)===index).map(index=>`<text x="${x(index)}" y="${height-9}" text-anchor="middle" class="preview-axis">${escapeHtml(monthLabel(series[index].month))}</text>`).join('');
+  host.innerHTML=`<svg class="preview-trend-svg" viewBox="0 0 ${width} ${height}" role="img" aria-label="선택 단지 최근 6개월 월별 평균 매매가"><defs><linearGradient id="previewAreaFill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#D95D39" stop-opacity=".24"/><stop offset="1" stop-color="#D95D39" stop-opacity=".015"/></linearGradient></defs>${grid}<polygon points="${area}" fill="url(#previewAreaFill)"/><polyline points="${linePoints}" fill="none" stroke="#D95D39" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>${points.map(point=>`<circle cx="${x(point.index)}" cy="${y(point.average)}" r="${point.index===last.index?5:2.5}" fill="${point.index===last.index?'#D95D39':'#fff'}" stroke="#D95D39" stroke-width="2"><title>${monthLabel(point.month)} 평균 ${escapeHtml(won(point.average))} · ${point.count}건</title></circle>`).join('')}${labels}</svg>`;
+}
+function toggleRankingFavorite(){
+  const item=(state.rankings?.rankings?.[state.rankingCategory]||[]).find(row=>rankingItemKey(row)===state.selectedRankingKey);if(!item)return;
+  const id=savedId(item),index=state.favorites.findIndex(saved=>savedId(saved)===id);
+  if(index>=0)state.favorites.splice(index,1);else state.favorites=[{code:item.code,sido:item.sido,sigungu:item.sigungu,name:item.name,dong:item.dong,jibun:item.jibun,lastSeenDate:item.date||'',newCount:0,savedAt:new Date().toISOString()},...state.favorites].slice(0,20);
+  persistSavedCollections();renderSavedCollections();renderRankingPreview(item,state.rankingCategory);
+}
+async function openRankingDetails(){
+  const item=(state.rankings?.rankings?.[state.rankingCategory]||[]).find(row=>rankingItemKey(row)===state.selectedRankingKey);if(item)await visitRankedComplex(item.code,item.name,item.dong,item.jibun);
 }
 async function search(event, refresh=false) {
   if(event) event.preventDefault();
@@ -362,7 +406,7 @@ function renderDetail() {
   const mean=valid.length?valid.reduce((sum,t)=>sum+(t.amountManwon||0),0)/valid.length:null;
   const pyeongPrices=valid.map(pricePerPyeong).filter(Number.isFinite);
   const meanPyeong=pyeongPrices.length?pyeongPrices.reduce((sum,value)=>sum+value,0)/pyeongPrices.length:null;
-  $('#avgPrice').textContent=mean===null?'—':formatNumber(Math.round(mean));
+  $('#avgPrice').textContent=mean===null?'—':won(Math.round(mean));
   $('#avgPyeongPrice').textContent=meanPyeong===null?'—':formatNumber(Math.round(meanPyeong));
   $('#pyeongCaption').textContent=meanPyeong===null?'전용면적 기준 · 해제 제외':`${pyeongPrices.length}건 평균 · 전용면적 기준`;
   const currentTrades=state.view==='sale'?valid:selectedRentItems().filter(t=>$('#showCanceled').checked||!t.canceled);
@@ -378,7 +422,7 @@ function renderDetail() {
   const latestJeonse=selectedRentItems().filter(item=>item.type==='전세').sort((a,b)=>b.date.localeCompare(a.date))[0];
   const paired=latestSale?findComparableJeonse(latestSale,selected?.rentItems||[]):null;
   const displayJeonse=paired?.item||(!latestSale?latestJeonse:null);
-  $('#recentJeonse').textContent=displayJeonse?formatNumber(displayJeonse.depositManwon):'—';
+  $('#recentJeonse').textContent=displayJeonse?won(displayJeonse.depositManwon):'—';
   $('#jeonseCaption').textContent=!state.rentLoaded?'전월세 탭을 선택하면 조회합니다.':displayJeonse?`${displayJeonse.date} · ${displayJeonse.area?.toFixed(2)||'면적 미상'}㎡`:'조건에 맞는 전세 거래 없음';
   const ratio=latestSale&&paired?paired.item.depositManwon/latestSale.amountManwon*100:null;
   $('#jeonseRate').textContent=Number.isFinite(ratio)?ratio.toFixed(1):'—';
@@ -447,7 +491,7 @@ function pricePerPyeong(transaction){
   return Number.isFinite(transaction.amountManwon)&&Number.isFinite(transaction.area)&&transaction.area>0
     ? transaction.amountManwon*3.305785/transaction.area : null;
 }
-function signedAmount(value){return `${value>0?'+':value<0?'−':''}${formatNumber(Math.abs(value))}만원`;}
+function signedAmount(value){return `${value>0?'+':value<0?'−':''}${won(Math.abs(value))}`;}
 function handleBuyerCostClick(event){const button=event.target.closest('[data-cost-price]');if(button)openBuyerCost(Number(button.dataset.costPrice),button.dataset.costName||'');}
 function openBuyerCost(price,name){$('#costPrice').value=Math.max(0,Number(price)||0);$('#buyerCostComplex').textContent=name?`${name} 거래금액을 기준으로 계산합니다.`:'실거래가를 기준으로 예상 비용을 계산합니다.';calculateBuyerCosts();$('#buyerCostDialog').showModal();}
 function calculateBuyerCosts(){
@@ -455,7 +499,7 @@ function calculateBuyerCosts(){
   const acquisitionRate=price<=600_000_000?.01:price<=900_000_000?((price*2/300_000_000-3)/100):.03;
   const tax=price*acquisitionRate,broker=price*brokerRate,loan=price*ltv,monthlyRate=rate/100/12,payments=years*12;
   const monthly=loan===0?0:monthlyRate===0?loan/payments:loan*monthlyRate*Math.pow(1+monthlyRate,payments)/(Math.pow(1+monthlyRate,payments)-1);
-  const formatWon=value=>`${formatNumber(Math.round(value/10000))}만원`;
+  const formatWon=value=>won(Math.round(value/10000));
   $('#costTax').textContent=`${formatWon(tax)} · ${(acquisitionRate*100).toFixed(2)}%`;$('#costBroker').textContent=`${formatWon(broker)} · ${brokerRate*100}%`;
   $('#costLoan').textContent=formatWon(loan);$('#costMonthly').textContent=`${formatWon(monthly)} / 월`;$('#costCash').textContent=formatWon(Math.max(0,price-loan+tax+broker));
 }

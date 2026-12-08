@@ -35,7 +35,7 @@
   <link rel="stylesheet" href="/features.css">
   <link rel="stylesheet" href="/lease.css">
   <link rel="stylesheet" href="/mobile.css">
-  <link rel="stylesheet" href="/growth.css?v=3a73895">
+  <link rel="stylesheet" href="/growth.css?v=dashboard">
 </head>
 <body>
   <div class="app-shell">
@@ -46,22 +46,8 @@
 
     <main>
       <section class="intro">
-        <p class="eyebrow">HOMUCH · APARTMENT TRANSACTION EXPLORER</p>
-        <h1>집값 얼마지?<br class="mobile-break"> 호머치</h1>
-        <p class="intro-copy">Home + How much. 신고된 실거래 내역으로 우리 동네 아파트의 흐름을 살펴보세요.</p>
-      </section>
-
-      <section id="seoLanding" class="seo-landing hidden"></section>
-
-      <section id="rankingPanel" class="ranking-panel card" aria-labelledby="rankingTitle">
-        <div class="ranking-heading"><div><p class="eyebrow">THIS WEEK</p><h2 id="rankingTitle">이번 주 아파트 흐름</h2><p>서울·수도권·광역시 주요 11개 구의 최근 7일 신고 자료입니다.</p></div><span id="rankingUpdated" class="subtle">랭킹 준비 중</span></div>
-        <div class="ranking-tabs" role="tablist" aria-label="주간 단지 랭킹"><button type="button" data-ranking="high" class="active">신고가</button><button type="button" data-ranking="low">신저가</button><button type="button" data-ranking="drop">급락</button><button type="button" data-ranking="volume">거래량</button></div>
-        <div id="rankingList" class="ranking-list" aria-live="polite"><p class="ranking-empty">주간 집계를 불러오고 있습니다.</p></div>
-      </section>
-
-      <section id="savedSection" class="saved-section card hidden" aria-labelledby="savedTitle">
-        <div class="saved-toolbar"><strong id="savedTitle">저장한 단지</strong><div class="saved-tabs" role="tablist" aria-label="저장한 단지"><button type="button" data-saved-tab="favorite" role="tab" aria-pressed="true">관심 단지 <span>0</span></button><button type="button" data-saved-tab="recent" role="tab" aria-pressed="false">최근 본 단지 <span>0</span></button></div></div>
-        <div id="savedList" class="saved-list" role="tabpanel"></div>
+        <h1>우리 동네 <span>실거래가</span>, 한눈에 쉽게</h1>
+        <p class="intro-copy">복잡한 데이터는 쉽게, 중요한 정보는 빠르게</p>
       </section>
 
       <section class="search-panel" id="searchPanel" aria-label="실거래 검색">
@@ -78,18 +64,42 @@
         </form>
       </section>
 
+      <section id="seoLanding" class="seo-landing hidden"></section>
+
+      <section class="dashboard-grid" aria-label="이번 주 아파트 대시보드">
+        <section id="rankingPanel" class="ranking-panel card" aria-labelledby="rankingTitle">
+          <div class="ranking-heading"><h2 id="rankingTitle">이번 주 아파트 흐름</h2><span id="rankingUpdated" class="subtle">랭킹 준비 중</span></div>
+          <div class="ranking-tabs" role="tablist" aria-label="주간 단지 랭킹"><button type="button" data-ranking="high" class="active">신고가</button><button type="button" data-ranking="low">신저가</button><button type="button" data-ranking="drop">급락</button><button type="button" data-ranking="volume">거래량</button></div>
+          <div id="rankingList" class="ranking-list" aria-live="polite"><p class="ranking-empty">주간 집계를 불러오고 있습니다.</p></div>
+        </section>
+
+        <section id="rankingPreview" class="preview-panel card" aria-live="polite">
+          <div class="preview-head">
+            <div class="preview-copy"><h2 id="previewTitle">이번 주 대표 단지</h2><p id="previewLocation">랭킹에서 단지를 선택하세요.</p><strong id="previewPrice" class="preview-price">—</strong><span id="previewChange" class="preview-change">랭킹 집계 중</span></div>
+            <div class="preview-actions"><button id="previewSave" class="preview-save" type="button" disabled>☆ 저장</button><button id="previewOpenDetails" class="preview-details" type="button" disabled>거래 자세히 보기 ↗</button></div>
+          </div>
+          <div class="preview-chart-heading"><strong>최근 6개월 시세 흐름</strong><span>월별 평균 매매가</span></div>
+          <div id="previewChart" class="preview-chart"><p class="preview-placeholder">주간 랭킹을 불러오고 있습니다.</p></div>
+          <div class="preview-chart-foot"><span id="previewTradeCount">선택 단지의 신고 흐름</span><span>계약월 기준 · 국토교통부 신고자료</span></div>
+          <section id="savedSection" class="saved-section hidden" aria-labelledby="savedTitle">
+            <div class="saved-toolbar"><strong id="savedTitle">저장한 단지</strong><div class="saved-tabs" role="tablist" aria-label="저장한 단지"><button type="button" data-saved-tab="favorite" role="tab" aria-pressed="true">관심 단지 <span>0</span></button><button type="button" data-saved-tab="recent" role="tab" aria-pressed="false">최근 본 단지 <span>0</span></button></div></div>
+            <div id="savedList" class="saved-list" role="tabpanel"></div>
+          </section>
+        </section>
+      </section>
+
       <div id="notice" class="notice hidden" role="status"></div>
       <div id="loading" class="loading hidden"><span class="spinner"></span><span id="loadingTitle">거래 내역을 모으고 있어요</span><small id="loadingDetail">선택한 월별 자료를 확인합니다. 잠시만 기다려 주세요.</small></div>
 
       <section id="results" class="results hidden">
-        <div class="results-heading"><div><p class="eyebrow">YOUR SEARCH</p><h2 id="resultTitle">거래 내역</h2></div><div class="updated"><span class="live-dot"></span><span id="updatedAt">마지막 확인 —</span><button id="refresh" title="다시 조회" aria-label="다시 조회">↻</button></div></div>
+        <div class="results-heading"><div><h2 id="resultTitle">거래 내역</h2></div><div class="updated"><span class="live-dot"></span><span id="updatedAt">마지막 확인 —</span><button id="refresh" title="다시 조회" aria-label="다시 조회">↻</button></div></div>
         <div class="result-filters"><label>법정동<select id="legalDongFilter" disabled><option value="all">전체 법정동</option></select></label><p id="filterSummary">지역과 면적 조건으로 거래를 좁혀보세요.</p></div>
         <div class="summary-grid">
           <article class="summary-card"><span class="summary-label">검색된 거래</span><div class="summary-value"><strong id="totalCount">—</strong><span>건</span></div><small>해제 거래 포함 전체 신고 건수</small></article>
-          <article class="summary-card accent-card"><span class="summary-label">선택 단지 평균 매매가</span><div class="summary-value"><strong id="avgPrice">—</strong><span>만원</span></div><small id="avgCaption">유효 거래 기준</small></article>
+          <article class="summary-card accent-card"><span class="summary-label">선택 단지 평균 매매가</span><div class="summary-value"><strong id="avgPrice">—</strong></div><small id="avgCaption">유효 거래 기준</small></article>
           <article class="summary-card"><span id="complexTypeLabel" class="summary-label">선택 단지 매매</span><div class="summary-value"><strong id="complexCount">—</strong><span>건</span></div><small id="complexCaption">해제 거래 제외</small></article>
           <article class="summary-card price-per-pyeong-card"><span class="summary-label">평균 평당가</span><div class="summary-value"><strong id="avgPyeongPrice">—</strong><span>만원/평</span></div><small id="pyeongCaption">전용면적 기준 · 해제 제외</small></article>
-          <article class="summary-card rent-summary-card hidden"><span class="summary-label">비교 전세 실거래</span><div class="summary-value"><strong id="recentJeonse">—</strong><span>만원</span></div><small id="jeonseCaption">전용면적·거래시점 유사 전세</small></article>
+          <article class="summary-card rent-summary-card hidden"><span class="summary-label">비교 전세 실거래</span><div class="summary-value"><strong id="recentJeonse">—</strong></div><small id="jeonseCaption">전용면적·거래시점 유사 전세</small></article>
           <article class="summary-card accent-card rent-summary-card hidden"><span class="summary-label">비교 전세가율</span><div class="summary-value"><strong id="jeonseRate">—</strong><span>%</span></div><small id="jeonseRateCaption">매매가 대비 전세 보증금</small></article>
         </div>
 
@@ -146,6 +156,6 @@
 
     <footer><div class="footer-main"><div class="footer-brand"><span class="brand-icon small" aria-hidden="true"><svg viewBox="0 0 48 48"><path d="M7 4h8v40H7zM33 4h8v40h-8zM15 19h18v8H15z"/></svg></span><strong>호머치 <small>HOMUCH</small></strong></div><p>집값 얼마지? 호머치 (Home + How much)</p><a href="https://www.data.go.kr/data/15126469/openapi.do" target="_blank" rel="noreferrer">데이터 출처: 국토교통부 · 공공데이터포털 <span>↗</span></a></div><div class="disclaimer"><span>안내</span><p>표시 가격은 신고된 실거래가 집계이며 현재 매물 호가나 감정평가액이 아닙니다. 신고 정정 및 해제 반영 시점에 따라 자료가 달라질 수 있습니다. 개인정보 보호를 위해 층 정보만 제공되며, 동 정보는 소유권 이전등기가 완료된 거래에 한해 공개됩니다. 해제된 거래는 별도 표시하며 기본 차트 통계에서 제외합니다.</p></div><div class="footer-bottom"><span>자료 제공: 국토교통부 아파트 매매 실거래가</span><span>금액 단위: 만원 · 면적 단위: ㎡</span></div></footer>
   </div>
-  <script src="/app.js?v=d8c29b5" defer></script>
+  <script src="/app.js?v=dashboard" defer></script>
 </body>
 </html>
