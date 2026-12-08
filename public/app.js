@@ -5,7 +5,8 @@ const AREA_GROUPS = [
   {id:'74',label:'74㎡대 (70–80㎡)',min:70,max:80},
   {id:'84',label:'84㎡대 (80–90㎡)',min:80,max:90},
   {id:'20p',label:'전용 20평대 (66–99㎡)',min:66.12,max:99.17},
-  {id:'30p',label:'전용 30평대 (99–132㎡)',min:99.17,max:132.23}
+  {id:'30p',label:'전용 30평대 (99–132㎡)',min:99.17,max:132.23},
+  {id:'30pplus',label:'전용 30평 이상 (99㎡+)',min:99.17,max:Infinity}
 ];
 const state = { regions: [], items: [], rentItems: [], rentLoaded:false, rentPromise:null, complexes: [], selectedKey: '', area: 'all', legalDong:'all', view:'sale', page: 1, pageSize: 10, lastQuery: null, householdInfo: null, complexListExpanded:false, mobileComplexCollapsed:false };
 const formatNumber = (n) => new Intl.NumberFormat('ko-KR').format(n);
