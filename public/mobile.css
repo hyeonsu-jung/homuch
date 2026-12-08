@@ -1,0 +1,60 @@
+/* Mobile-focused layout and transaction cards */
+.mobile-trade-cards{display:none}
+.trade-card{background:#fff;border:1px solid var(--line);border-radius:10px;padding:13px;box-shadow:0 4px 16px rgba(30,55,49,.035)}
+.trade-card-top{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.trade-card-name{min-width:0;display:flex;flex-direction:column;gap:4px}
+.trade-card-name strong{font-size:13px;line-height:1.45;overflow-wrap:anywhere}
+.trade-card-name small{font-size:11px;color:#899490}
+.trade-card-price{flex:none;text-align:right;font-weight:700;font-size:15px;line-height:1.5;font-variant-numeric:tabular-nums}
+.trade-card-badges{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-top:8px}
+.trade-card-badges .record-badge,.trade-card-badges .trade-change,.trade-kind{font-size:11px}
+.trade-kind{padding:4px 7px;border-radius:5px;background:#f1f5f3;color:#586762}
+.trade-card-meta{display:flex;flex-wrap:wrap;gap:6px 12px;border-top:1px solid #eff2ef;margin-top:10px;padding-top:9px;color:#697772;font-size:11px;line-height:1.5}
+.trade-card-meta span{white-space:nowrap}
+@media(max-width:680px){
+  .search-button{grid-column:1/-1;min-height:44px;height:44px}
+  .field{font-size:12px}
+  .field select,.field input,.area-select select,.sort-control select,.result-filters select,.complex-search input{min-height:44px;height:44px;font-size:16px}
+  .quick-period{gap:5px;font-size:12px}
+  .quick-period button{min-height:40px;padding:8px 5px;font-size:12px}
+  .updated{font-size:11px;gap:5px}
+  .updated button{width:40px;height:40px;font-size:18px}
+  .summary-grid{grid-template-columns:1fr 1fr;gap:8px}
+  .summary-card{min-height:102px;padding:13px 11px}
+  .summary-label,.summary-value span,.summary-card small{font-size:11px;line-height:1.5}
+  .complex-list{display:flex;flex-direction:column;gap:6px;max-height:none;overflow:visible}
+  .complex-option{min-height:52px;padding:10px 11px}
+  .complex-option strong,.complex-name{font-size:13px;line-height:1.45}
+  .complex-option small,.complex-location,.option-count{font-size:11px;line-height:1.45}
+  .household-count{font-size:11px;padding:4px 6px}
+  .complex-search{min-height:44px}
+  .complex-search input{width:100%}
+  .trend-heading{align-items:stretch;flex-direction:column;gap:12px}
+  .trend-heading>div{width:100%;align-items:flex-start}
+  .trend-heading p{max-width:none;line-height:1.55;font-size:12px}
+  .area-select{width:100%;min-height:44px;align-items:center;flex-direction:row;justify-content:space-between;gap:10px;font-size:12px}
+  .area-select select{flex:1;max-width:none}
+  .legend{gap:12px;margin-top:14px;font-size:11px;flex-wrap:wrap}
+  .chart-foot,.result-filters label,.table-bottom{font-size:11px}
+  .transaction-tabs button{min-height:42px;padding:8px 11px;font-size:12px}
+  .result-filters select,.sort-control select{min-width:0}
+  .table-heading{gap:10px}
+  .table-controls{flex-wrap:wrap}
+  .table-wrap{display:none}
+  .mobile-trade-cards{display:grid;gap:9px}
+  .table-empty{font-size:12px;padding:20px 10px}
+  .table-bottom{gap:8px;flex-wrap:wrap}
+  .table-bottom button{width:40px;height:40px}
+  .table-bottom>div span{font-size:11px}
+  .step-mark{font-size:10px}
+  .panel-title,.card-heading h3{font-size:13px}
+  .disclaimer,.footer-main p,.footer-main>a,.footer-bottom{font-size:11px;line-height:1.6}
+  .welcome-hint{font-size:11px}
+}
+@media(max-width:390px){
+  .app-shell{padding-left:13px;padding-right:13px}
+  .search-panel{padding-left:11px;padding-right:11px}
+  .trade-card{padding:11px}
+  .trade-card-price{font-size:14px}
+  .trade-card-meta{gap:5px 9px}
+}
