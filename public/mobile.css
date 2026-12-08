@@ -12,6 +12,9 @@
 .trade-card-meta{display:flex;flex-wrap:wrap;gap:6px 12px;border-top:1px solid #eff2ef;margin-top:10px;padding-top:9px;color:#697772;font-size:11px;line-height:1.5}
 .trade-card-meta span{white-space:nowrap}
 .complex-selection-summary,.complex-more{display:none}
+.loading.loading-inline{height:auto;min-height:0;flex-direction:row;justify-content:flex-start;gap:8px;padding:8px 12px;font-size:12px}
+.loading.loading-inline .spinner{width:16px;height:16px;flex:none}
+.loading.loading-inline small{font-size:11px}
 @media(max-width:680px){
   .search-button{grid-column:1/-1;min-height:44px;height:44px}
   .field{font-size:12px}

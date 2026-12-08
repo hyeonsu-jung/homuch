@@ -45,7 +45,7 @@
       </section>
 
       <div id="notice" class="notice hidden" role="status"></div>
-      <div id="loading" class="loading hidden"><span class="spinner"></span><span>거래 내역을 모으고 있어요</span><small>선택한 월별 자료를 확인합니다. 잠시만 기다려 주세요.</small></div>
+      <div id="loading" class="loading hidden"><span class="spinner"></span><span id="loadingTitle">거래 내역을 모으고 있어요</span><small id="loadingDetail">선택한 월별 자료를 확인합니다. 잠시만 기다려 주세요.</small></div>
 
       <section id="results" class="results hidden">
         <div class="results-heading"><div><p class="eyebrow">YOUR SEARCH</p><h2 id="resultTitle">거래 내역</h2></div><div class="updated"><span class="live-dot"></span><span id="updatedAt">마지막 확인 —</span><button id="refresh" title="다시 조회" aria-label="다시 조회">↻</button></div></div>
@@ -55,8 +55,8 @@
           <article class="summary-card accent-card"><span class="summary-label">선택 단지 평균 매매가</span><div class="summary-value"><strong id="avgPrice">—</strong><span>만원</span></div><small id="avgCaption">유효 거래 기준</small></article>
           <article class="summary-card"><span id="complexTypeLabel" class="summary-label">선택 단지 매매</span><div class="summary-value"><strong id="complexCount">—</strong><span>건</span></div><small id="complexCaption">해제 거래 제외</small></article>
           <article class="summary-card price-per-pyeong-card"><span class="summary-label">평균 평당가</span><div class="summary-value"><strong id="avgPyeongPrice">—</strong><span>만원/평</span></div><small id="pyeongCaption">전용면적 기준 · 해제 제외</small></article>
-          <article class="summary-card rent-summary-card"><span class="summary-label">비교 전세 실거래</span><div class="summary-value"><strong id="recentJeonse">—</strong><span>만원</span></div><small id="jeonseCaption">전용면적·거래시점 유사 전세</small></article>
-          <article class="summary-card accent-card rent-summary-card"><span class="summary-label">비교 전세가율</span><div class="summary-value"><strong id="jeonseRate">—</strong><span>%</span></div><small id="jeonseRateCaption">매매가 대비 전세 보증금</small></article>
+          <article class="summary-card rent-summary-card hidden"><span class="summary-label">비교 전세 실거래</span><div class="summary-value"><strong id="recentJeonse">—</strong><span>만원</span></div><small id="jeonseCaption">전용면적·거래시점 유사 전세</small></article>
+          <article class="summary-card accent-card rent-summary-card hidden"><span class="summary-label">비교 전세가율</span><div class="summary-value"><strong id="jeonseRate">—</strong><span>%</span></div><small id="jeonseRateCaption">매매가 대비 전세 보증금</small></article>
         </div>
 
         <div class="explorer-grid">

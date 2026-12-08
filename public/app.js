@@ -15,9 +15,9 @@ const monthLabel = (ym) => `${ym.slice(2,4)}.${ym.slice(4)}`;
 const won = (manwon) => manwon == null ? '—' : `${formatNumber(manwon)}만원`;
 
 async function init() {
-  setDefaultMonths(12);
+  setDefaultMonths(6);
   try {
-    const response = await fetch('/api/regions');
+    const response = await fetch('/regions.json');
     state.regions = await response.json();
     const cities = [...new Set(state.regions.map(r => r.sido))];
     $('#sido').insertAdjacentHTML('beforeend', cities.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join(''));
@@ -46,6 +46,16 @@ function setDefaultMonths(count) {
   $('#to').value = `${end.getFullYear()}-${String(end.getMonth()+1).padStart(2,'0')}`;
   $('#from').value = `${start.getFullYear()}-${String(start.getMonth()+1).padStart(2,'0')}`;
 }
+function monthRange(from,to){
+  const [startYear,startMonth]=from.split('-').map(Number),[endYear,endMonth]=to.split('-').map(Number),months=[];
+  for(let year=startYear,month=startMonth;year<endYear||(year===endYear&&month<=endMonth);){months.push(`${year}-${String(month).padStart(2,'0')}`);if(++month===13){month=1;year++;}}
+  return months;
+}
+function splitMonthRange(months,size=3){
+  const groups=[];
+  for(let end=months.length;end>0;end-=size)groups.push(months.slice(Math.max(0,end-size),end));
+  return groups;
+}
 function updateDistricts() {
   const city = $('#sido').value;
   const district = $('#sigungu');
@@ -64,19 +74,35 @@ async function search(event, refresh=false) {
   if(!from||!to||from>to){showNotice('조회 시작월과 종료월을 확인해 주세요.');return;}
   const diff=(Number(to.slice(0,4))-Number(from.slice(0,4)))*12 + Number(to.slice(5))-Number(from.slice(5))+1;
   if(diff>24){showNotice('한 번에 조회할 수 있는 기간은 최대 24개월입니다.');return;}
-  state.lastQuery={code,from,to}; clearNotice(); $('#results').classList.add('hidden'); $('#welcome').classList.add('hidden'); $('#loading').classList.remove('hidden');
+  const requestedMonths=monthRange(from,to),chunks=splitMonthRange(requestedMonths);
+  state.lastQuery={code,from,to}; clearNotice(); $('#results').classList.add('hidden'); $('#welcome').classList.add('hidden'); $('#loading').classList.remove('hidden','loading-inline');
+  state.items=[];state.rentItems=[];state.rentLoaded=false;state.rentPromise=null;state.view='sale';state.legalDong='all';state.householdInfo=null;state.selectedKey='';state.area='all';state.page=1;
+  $('#complexQuery').value='';$('#legalDongFilter').value='all';$('#showCanceled').checked=false;$('#sort').value='date-desc';
+  $('#loadingTitle').textContent='거래 내역을 확인하고 있어요';
+  $('#loadingDetail').textContent=`최근 자료부터 3개월씩 나누어 확인합니다. (0/${requestedMonths.length}개월 완료)`;
+  let displayed=false,loadedMonths=0;
+  const mergedItems=[],seen=new Set();
   try {
-    const response=await fetch(`/api/transactions?${new URLSearchParams({code,from,to})}`);
-    const data=await response.json();
-    if(!response.ok) throw new Error(data.error||'거래 자료를 조회하지 못했습니다.');
-    state.items=data.items; state.region=data.region; state.months=data.months; state.observedAt=data.observedAt;
-    state.householdInfo=data.householdInfo||null;
     state.complexListExpanded=false;state.mobileComplexCollapsed=false;
-    state.rentItems=[];state.rentLoaded=false;state.rentPromise=null;state.view='sale';state.legalDong='all';
-    state.selectedKey=''; state.area='all'; state.page=1; $('#complexQuery').value=''; $('#legalDongFilter').value='all'; $('#showCanceled').checked=false; $('#sort').value='date-desc';
-    buildComplexes(); renderResults();
-    if(!data.items.length) showNotice('선택한 지역과 기간에는 확인된 거래가 없습니다. 다른 기간을 선택해 보세요.',true);
-  } catch(error) { $('#welcome').classList.remove('hidden'); showNotice(error.message||'데이터 조회 중 오류가 발생했습니다.'); }
+    for(const chunk of chunks){
+      const chunkFrom=chunk[0],chunkTo=chunk.at(-1),chunkLabel=`${chunkFrom}~${chunkTo}`;
+      $('#loadingTitle').textContent=`최근 ${chunk.length}개월 거래 자료 확인 중`;
+      $('#loadingDetail').textContent=`${loadedMonths}/${requestedMonths.length}개월 확인 완료 · ${chunkLabel}`;
+      const response=await fetch(`/api/transactions?${new URLSearchParams({code,from:chunkFrom,to:chunkTo})}`);
+      const data=await response.json();
+      if(!response.ok)throw new Error(data.error||`${chunkLabel} 거래 자료를 조회하지 못했습니다.`);
+      for(const item of data.items||[]){if(!seen.has(item.id)){seen.add(item.id);mergedItems.push(item);}}
+      loadedMonths+=chunk.length;
+      state.items=mergedItems;state.region=data.region;state.months=requestedMonths.map(value=>value.replace('-',''));state.observedAt=data.observedAt;
+      state.householdInfo=data.householdInfo||state.householdInfo;
+      $('#loadingDetail').textContent=`거래 ${formatNumber(mergedItems.length)}건 표시 · ${loadedMonths}/${requestedMonths.length}개월 확인`;
+      buildComplexes();renderResults();displayed=true;$('#loading').classList.add('loading-inline');
+    }
+    if(!mergedItems.length)showNotice('선택한 지역과 기간에는 확인된 거래가 없습니다. 다른 기간을 선택해 보세요.',true);
+  } catch(error) {
+    if(displayed)showNotice(`일부 기간의 조회를 마치지 못했습니다. ${error.message||'잠시 후 다시 시도해 주세요.'}`);
+    else {$('#welcome').classList.remove('hidden');showNotice(error.message||'데이터 조회 중 오류가 발생했습니다.');}
+  }
   finally { $('#loading').classList.add('hidden'); }
 }
 function buildComplexes() {
@@ -168,7 +194,7 @@ function renderComplexes() {
   householdNotice.classList.toggle('authorization-required',state.householdInfo?.status==='authorization-required');
   if(state.householdInfo?.status==='authorization-required') householdNotice.innerHTML='세대수 표시를 사용하려면 공공데이터포털에서 <a href="https://www.data.go.kr/data/15057332/openapi.do" target="_blank" rel="noreferrer">공동주택 단지 목록</a> 및 <a href="https://www.data.go.kr/data/15058453/openapi.do" target="_blank" rel="noreferrer">공동주택 기본 정보</a> API 활용 신청이 필요합니다.';
   else householdNotice.textContent=state.householdInfo?.message||'';
-  $('#complexList').innerHTML=shown.length ? shown.map(c=>{const count=state.view==='rent'?c.rentItems.length:c.items.length;return `<button class="complex-option ${c.key===state.selectedKey?'active':''}" data-key="${escapeHtml(c.key)}"><strong><span class="complex-name">${escapeHtml(c.name)}</span><span class="household-count ${c.households==null?'missing':''}">${c.households==null?'세대수 —':`${formatNumber(c.households)}세대`}</span></strong><small><span class="complex-location">${escapeHtml([c.dong,c.jibun&&`${c.jibun}번지`].filter(Boolean).join(' · ')||'위치 정보 미제공')}</span><span class="option-count">${count}건</span></small></button>`}).join('') : '<div class="list-empty">검색된 단지가 없습니다.</div>';
+  $('#complexList').innerHTML=shown.length ? shown.map(c=>{const count=state.view==='rent'?c.rentItems.length:c.items.length,householdBadge=Number.isFinite(c.households)?`<span class="household-count">${formatNumber(c.households)}세대</span>`:'';return `<button class="complex-option ${c.key===state.selectedKey?'active':''}" data-key="${escapeHtml(c.key)}"><strong><span class="complex-name">${escapeHtml(c.name)}</span>${householdBadge}</strong><small><span class="complex-location">${escapeHtml([c.dong,c.jibun&&`${c.jibun}번지`].filter(Boolean).join(' · ')||'위치 정보 미제공')}</span><span class="option-count">${count}건</span></small></button>`}).join('') : '<div class="list-empty">검색된 단지가 없습니다.</div>';
   $('#complexList').querySelectorAll('[data-key]').forEach(button=>button.addEventListener('click',()=>{state.mobileComplexCollapsed=true;state.complexListExpanded=false;selectComplex(button.dataset.key);}));
 }
 function matchesArea(area){
@@ -192,6 +218,7 @@ function visibleRentItems(){
 }
 function renderDetail() {
   const selected=state.complexes.find(c=>c.key===state.selectedKey);
+  document.querySelectorAll('.rent-summary-card').forEach(card=>card.classList.toggle('hidden',state.view!=='rent'));
   const valid=selectedItems();
   const mean=valid.length?valid.reduce((sum,t)=>sum+(t.amountManwon||0),0)/valid.length:null;
   const pyeongPrices=valid.map(pricePerPyeong).filter(Number.isFinite);

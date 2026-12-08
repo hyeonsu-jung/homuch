@@ -19,13 +19,16 @@ const TX_DAILY_BUDGET = Number(process.env.MOLIT_DAILY_BUDGET || 8000);
 const RENT_DAILY_BUDGET = Number(process.env.RENT_DAILY_BUDGET || 8000);
 const KAPT_DAILY_BUDGET = Number(process.env.KAPT_DAILY_BUDGET || 4000);
 const UPSTREAM_GAP_MS = Number(process.env.UPSTREAM_GAP_MS || 350);
+const UPSTREAM_CONCURRENCY = Math.min(6,Math.max(1,Number(process.env.UPSTREAM_CONCURRENCY) || 5));
 const ROOT = __dirname;
-const REGIONS = require('./data/regions.json');
+const REGIONS = require('./public/regions.json');
 const MIME = { '.html':'text/html; charset=utf-8', '.css':'text/css; charset=utf-8', '.js':'text/javascript; charset=utf-8', '.json':'application/json; charset=utf-8', '.svg':'image/svg+xml' };
 const cache = new Map();
 const inFlight = new Map();
 const dailyUsage = new Map();
-let upstreamQueue = Promise.resolve();
+let upstreamActive = 0;
+const upstreamSlotWaiters = [];
+let upstreamStartQueue = Promise.resolve();
 let lastUpstreamAt = 0;
 
 function cacheTtl(key) {
@@ -37,7 +40,7 @@ function cacheTtl(key) {
     const currentMonth = `${parts.year}${parts.month}`;
     const last = new Date(now.getFullYear(),now.getMonth()-1,1);
     const lastMonth = `${last.getFullYear()}${String(last.getMonth()+1).padStart(2,'0')}`;
-    return month === currentMonth || month === lastMonth ? 60*60_000 : 24*60*60_000;
+    return month === currentMonth || month === lastMonth ? 60*60_000 : 7*24*60*60_000;
   }
   if (key.startsWith('apt-list:')) return 24*60*60_000;
   if (key.startsWith('apt-basis:')) return 7*24*60*60_000;
@@ -93,17 +96,33 @@ async function reserveDailyCall(bucket,budget) {
   if(used>=budget)throw Object.assign(new Error('오늘 서버의 공공 API 보호 호출량에 도달했습니다. 내일 다시 시도해 주세요.'),{code:'DAILY_BUDGET'});
   dailyUsage.set(key,used+1);
 }
-async function upstreamFetch(url,options,bucket,budget) {
+async function acquireUpstreamSlot(){
+  if(upstreamActive<UPSTREAM_CONCURRENCY){upstreamActive++;return;}
+  await new Promise(resolve=>upstreamSlotWaiters.push(resolve));
+}
+function releaseUpstreamSlot(){
+  const next=upstreamSlotWaiters.shift();
+  if(next)next();
+  else upstreamActive--;
+}
+async function paceUpstreamStart(){
   let release;
-  const turn=new Promise(resolve=>{release=resolve;});
-  const previous=upstreamQueue;upstreamQueue=previous.then(()=>turn);await previous;
+  const previous=upstreamStartQueue;
+  upstreamStartQueue=new Promise(resolve=>release=resolve);
+  await previous;
   try {
     const wait=Math.max(0,UPSTREAM_GAP_MS-(Date.now()-lastUpstreamAt));
     if(wait)await new Promise(resolve=>setTimeout(resolve,wait));
-    await reserveDailyCall(bucket,budget);
     lastUpstreamAt=Date.now();
-    return await fetch(url,options);
   } finally {release();}
+}
+async function upstreamFetch(url,options,bucket,budget) {
+  await acquireUpstreamSlot();
+  try {
+    await reserveDailyCall(bucket,budget);
+    await paceUpstreamStart();
+    return await fetch(url,options);
+  } finally {releaseUpstreamSlot();}
 }
 
 function loadEnv() {
@@ -374,11 +393,11 @@ function monthsBetween(from, to) {
   if(months.length>24) throw new Error('한 번에 조회할 수 있는 기간은 최대 24개월입니다.');
   return months;
 }
-function json(res,status,body) { res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'}); res.end(JSON.stringify(body)); }
+function json(res,status,body,cacheControl='no-store') { res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':cacheControl}); res.end(JSON.stringify(body)); }
 async function handleRequest(req,res) {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   if (req.method === 'GET' && url.pathname === '/api/regions') {
-    return json(res,200,REGIONS);
+    return json(res,200,REGIONS,'public, s-maxage=86400, stale-while-revalidate=604800');
   }
   if (req.method === 'GET' && url.pathname === '/api/health') return json(res,200,{configured:Boolean(KEY)});
   if (req.method === 'GET' && url.pathname === '/api/transactions') {
@@ -395,7 +414,7 @@ async function handleRequest(req,res) {
       const items=batches.flat().map(row=>normalize(row,region)).filter(item=>{if(seen.has(item.id))return false;seen.add(item.id);return true;});
       const householdInfo=await attachHouseholds(code,items);
       const observedAt=new Date().toISOString();
-      return json(res,200,{items,months,observedAt,region,hasData:items.length>0,householdInfo});
+      return json(res,200,{items,months,observedAt,region,hasData:items.length>0,householdInfo},'public, s-maxage=3600, stale-while-revalidate=86400');
     } catch(error) { return json(res, error.name==='TimeoutError'?504:error.code==='DAILY_BUDGET'?429:502,{error:error.message || '데이터 조회 중 오류가 발생했습니다.'}); }
   }
   if (req.method === 'GET' && url.pathname === '/api/rents') {
@@ -410,7 +429,7 @@ async function handleRequest(req,res) {
       const batches=await Promise.all(months.map(month=>requestRentMonth(code,month)));
       const seen=new Set();
       const items=batches.flat().map(row=>normalizeRent(row,region)).filter(item=>{if(seen.has(item.id))return false;seen.add(item.id);return true;});
-      return json(res,200,{items,months,observedAt:new Date().toISOString(),hasData:items.length>0});
+      return json(res,200,{items,months,observedAt:new Date().toISOString(),hasData:items.length>0},'public, s-maxage=3600, stale-while-revalidate=86400');
     } catch(error) { return json(res,error.name==='TimeoutError'?504:error.code==='DAILY_BUDGET'?429:502,{error:error.message||'전월세 자료 조회 중 오류가 발생했습니다.'}); }
   }
   const pathname=decodeURIComponent(url.pathname==='/'?'/index.html':url.pathname);
