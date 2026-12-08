@@ -183,9 +183,10 @@ function setRankingCategory(category){
 }
 function renderRankings(){
   const data=state.rankings;if(!data)return;
-  $('#rankingUpdated').textContent=data.generatedAt?`업데이트 ${new Intl.DateTimeFormat('ko-KR',{month:'numeric',day:'numeric',hour:'2-digit'}).format(new Date(data.generatedAt))}`:'집계 준비 중';
+  const updated=data.generatedAt?`업데이트 ${new Intl.DateTimeFormat('ko-KR',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}).format(new Date(data.generatedAt))}`:'집계 준비 중';
+  $('#rankingUpdated').textContent=data.updating?`${updated} · 새 자료 갱신 중`:updated;
   const category=state.rankingCategory||'high',items=data.rankings?.[category]||[];
-  if(!data.ready||!items.length){$('#rankingList').innerHTML=`<p class="ranking-empty">${escapeHtml(data.message||'이번 주 조건에 맞는 신고가 없습니다.')}</p>`;return;}
+  if(!data.ready||!items.length){$('#rankingList').innerHTML=`<p class="ranking-empty">${escapeHtml(data.refreshMessage||data.message||'이번 주 조건에 맞는 신고가 없습니다.')}</p>`;return;}
   $('#rankingList').innerHTML=items.slice(0,10).map((item,index)=>`<button class="ranking-item" type="button" data-ranking-complex data-code="${escapeHtml(item.code)}" data-name="${escapeHtml(item.name)}" data-dong="${escapeHtml(item.dong)}" data-jibun="${escapeHtml(item.jibun)}"><span class="ranking-number">${String(index+1).padStart(2,'0')}</span><span class="ranking-main"><strong>${escapeHtml(item.name)}</strong><small>${escapeHtml(`${item.sido} ${item.sigungu} ${item.dong||''}`.trim())} · ${escapeHtml(item.date||`${item.count}건`)}</small></span><span class="ranking-value">${escapeHtml(item.value||won(item.amountManwon))}</span></button>`).join('');
 }
 async function search(event, refresh=false) {

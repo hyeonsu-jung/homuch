@@ -495,9 +495,12 @@ async function getRankings(res){
   if(!snapshot){
     const canRefresh=Boolean(process.env.RAILWAY_SERVICE_ID)&&Date.now()>=weeklyRankingRetryAt;
     if(canRefresh)refreshWeeklyRankings().catch(error=>console.error('Weekly ranking refresh failed:',error.message));
-    return json(res,200,{ready:false,updating:canRefresh||Boolean(weeklyRankingRefresh),message:weeklyRankingError|| (process.env.RAILWAY_SERVICE_ID?'이번 주 아파트 흐름을 처음 집계하고 있습니다. 잠시 후 자동으로 표시됩니다.':'주간 집계를 준비 중입니다. 정기 집계가 완료되면 여기에 표시됩니다.')});
+    return json(res,200,{ready:false,updating:Boolean(weeklyRankingRefresh)||canRefresh,message:weeklyRankingError||(process.env.RAILWAY_SERVICE_ID?'이번 주 아파트 흐름을 처음 집계하고 있습니다. 잠시 후 자동으로 표시됩니다.':'주간 집계를 준비 중입니다. 정기 집계가 완료되면 여기에 표시됩니다.')});
   }
-  return json(res,200,snapshot,'public, s-maxage=1800, stale-while-revalidate=21600');
+  const age=Date.now()-Date.parse(snapshot.generatedAt),stale=!Number.isFinite(age)||age>=23*60*60_000;
+  const canRefresh=stale&&Boolean(process.env.RAILWAY_SERVICE_ID)&&Date.now()>=weeklyRankingRetryAt;
+  if(canRefresh)refreshWeeklyRankings().catch(error=>console.error('Stale weekly ranking refresh failed:',error.message));
+  return json(res,200,{...snapshot,updating:Boolean(weeklyRankingRefresh)||canRefresh,refreshMessage:weeklyRankingError||undefined},'no-store');
 }
 function refreshWeeklyRankings(){
   if(weeklyRankingRefresh)return weeklyRankingRefresh;
