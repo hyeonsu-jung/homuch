@@ -22,7 +22,7 @@ const UPSTREAM_GAP_MS = Number(process.env.UPSTREAM_GAP_MS || 350);
 const UPSTREAM_CONCURRENCY = Math.min(6,Math.max(1,Number(process.env.UPSTREAM_CONCURRENCY) || 5));
 const ROOT = __dirname;
 const REGIONS = require('./public/regions.json');
-const MIME = { '.html':'text/html; charset=utf-8', '.css':'text/css; charset=utf-8', '.js':'text/javascript; charset=utf-8', '.json':'application/json; charset=utf-8', '.svg':'image/svg+xml', '.txt':'text/plain; charset=utf-8' };
+const MIME = { '.html':'text/html; charset=utf-8', '.css':'text/css; charset=utf-8', '.js':'text/javascript; charset=utf-8', '.json':'application/json; charset=utf-8', '.svg':'image/svg+xml', '.png':'image/png', '.txt':'text/plain; charset=utf-8' };
 const cache = new Map();
 const inFlight = new Map();
 const dailyUsage = new Map();
@@ -442,8 +442,8 @@ function renderSeoHtml(req,region,complexSlug,allItems){
   const seoContent=target?`<section class="seo-copy"><p class="eyebrow">${htmlEscape(region.sido)} ${htmlEscape(region.sigungu)} · 최근 3개월</p><h2>${htmlEscape(target.name)} 아파트 실거래가</h2><p>${htmlEscape(desc)} 자료 기간: ${htmlEscape(months)}. 거래 신고 시점과 해제 여부에 따라 실제 현황과 다를 수 있습니다.</p><h3>최근 신고 거래</h3>${tradeRows?`<ul class="seo-trades">${tradeRows}</ul>`:'<p>선택한 기간에 공개된 거래가 없습니다.</p>'}<a class="seo-backlink" href="${regionSeoPath(region)}">${htmlEscape(region.sigungu)} 다른 단지 보기</a></section>`:`<section class="seo-copy"><p class="eyebrow">HOMUCH · ${htmlEscape(months)}</p><h2>${htmlEscape(region.sido)} ${htmlEscape(region.sigungu)} 아파트 실거래</h2><p>${htmlEscape(desc)} 최근 3개월에 신고된 거래와 거래 건수 기준 주요 단지를 제공합니다.</p><h3>거래 많은 단지</h3>${complexLinks?`<ul class="seo-complex-links">${complexLinks}</ul>`:'<p>아직 공개된 최근 거래 자료가 없습니다.</p>'}</section>`;
   const bootstrap=JSON.stringify({code:region.code,complexName:target?.name||null}).replace(/</g,'\\u003c');
   const template=fs.readFileSync(path.join(ROOT,'public','index.html'),'utf8');
-  const meta=`<link rel="canonical" href="${base}${targetPath}"><meta property="og:type" content="website"><meta property="og:title" content="${htmlEscape(title)}"><meta property="og:description" content="${htmlEscape(desc)}"><meta property="og:url" content="${base}${targetPath}"><meta name="robots" content="index,follow"><script id="seoBootstrap" type="application/json">${bootstrap}</script>`;
-  return template.replace(/<title>[\s\S]*?<\/title>/,`<title>${htmlEscape(title)}</title>`).replace(/<meta name="description" content="[^"]*">/,`<meta name="description" content="${htmlEscape(desc)}">`).replace('</head>',`${meta}</head>`).replace('<section id="seoLanding" class="seo-landing hidden"></section>',seoContent);
+  const meta=`<link rel="canonical" href="${base}${targetPath}"><meta name="robots" content="index,follow"><script id="seoBootstrap" type="application/json">${bootstrap}</script>`;
+  return template.replace(/<title>[\s\S]*?<\/title>/,`<title>${htmlEscape(title)}</title>`).replace(/<meta name="description" content="[^"]*">/,`<meta name="description" content="${htmlEscape(desc)}">`).replace(/<meta property="og:title" content="[^"]*">/,`<meta property="og:title" content="${htmlEscape(title)}">`).replace(/<meta property="og:description" content="[^"]*">/,`<meta property="og:description" content="${htmlEscape(desc)}">`).replace(/<meta property="og:url" content="[^"]*">/,`<meta property="og:url" content="${base}${targetPath}">`).replace(/<meta name="twitter:title" content="[^"]*">/,`<meta name="twitter:title" content="${htmlEscape(title)}">`).replace(/<meta name="twitter:description" content="[^"]*">/,`<meta name="twitter:description" content="${htmlEscape(desc)}">`).replace('</head>',`${meta}</head>`).replace('<section id="seoLanding" class="seo-landing hidden"></section>',seoContent);
 }
 function formatAmount(value){return value==null?'—':`${new Intl.NumberFormat('ko-KR').format(value)}만원`;}
 async function getSeoPage(req,res,url){

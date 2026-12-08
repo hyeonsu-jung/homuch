@@ -33,6 +33,11 @@ function updateComplexPageMeta(complex){
   const title=`${complex.name} 실거래가 | ${region.sigungu} 아파트 | 호머치`;
   document.title=title;
   const description=document.querySelector('meta[name="description"]');if(description)description.content=`${region.sido} ${region.sigungu} ${complex.name}의 최근 아파트 매매 실거래가와 가격 흐름을 확인하세요.`;
+  const ogTitle=document.querySelector('meta[property="og:title"]');if(ogTitle)ogTitle.content=title;
+  const ogDescription=document.querySelector('meta[property="og:description"]');if(ogDescription&&description)ogDescription.content=description.content;
+  const ogUrl=document.querySelector('meta[property="og:url"]');if(ogUrl)ogUrl.content=`${location.origin}${complexSeoUrl(region,complex)}`;
+  const twitterTitle=document.querySelector('meta[name="twitter:title"]');if(twitterTitle)twitterTitle.content=title;
+  const twitterDescription=document.querySelector('meta[name="twitter:description"]');if(twitterDescription&&description)twitterDescription.content=description.content;
   let canonical=document.querySelector('link[rel="canonical"]');if(!canonical){canonical=document.createElement('link');canonical.rel='canonical';document.head.append(canonical);}canonical.href=`${location.origin}${complexSeoUrl(region,complex)}`;
 }
 
@@ -314,7 +319,7 @@ function renderComplexes() {
   if(state.householdInfo?.status==='authorization-required') householdNotice.innerHTML='세대수 표시를 사용하려면 공공데이터포털에서 <a href="https://www.data.go.kr/data/15057332/openapi.do" target="_blank" rel="noreferrer">공동주택 단지 목록</a> 및 <a href="https://www.data.go.kr/data/15058453/openapi.do" target="_blank" rel="noreferrer">공동주택 기본 정보</a> API 활용 신청이 필요합니다.';
   else householdNotice.textContent=state.householdInfo?.message||'';
   $('#complexList').innerHTML=shown.length ? shown.map(c=>{const count=state.view==='rent'?c.rentItems.length:c.items.length,householdBadge=Number.isFinite(c.households)?`<span class="household-count">${formatNumber(c.households)}세대</span>`:'';return `<button class="complex-option ${c.key===state.selectedKey?'active':''}" data-key="${escapeHtml(c.key)}"><strong><span class="complex-name">${escapeHtml(c.name)}</span>${householdBadge}</strong><small><span class="complex-location">${escapeHtml([c.dong,c.jibun&&`${c.jibun}번지`].filter(Boolean).join(' · ')||'위치 정보 미제공')}</span><span class="option-count">${count}건</span></small></button>`}).join('') : '<div class="list-empty">검색된 단지가 없습니다.</div>';
-  $('#complexList').querySelectorAll('[data-key]').forEach(button=>button.addEventListener('click',()=>{const complex=state.complexes.find(item=>item.key===button.dataset.key);if(complex){state.newTradeCutoff='';state.newTradeIds=null;recordRecent(complex);updateComplexPageMeta(complex);history.pushState({},'',complexSeoUrl(state.region,complex));}state.mobileComplexCollapsed=true;state.complexListExpanded=false;selectComplex(button.dataset.key);}));
+  $('#complexList').querySelectorAll('[data-key]').forEach(button=>button.addEventListener('click',()=>{const complex=state.complexes.find(item=>item.key===button.dataset.key);if(complex){state.newTradeCutoff='';state.newTradeIds=null;recordRecent(complex);history.pushState({},'',complexSeoUrl(state.region,complex));updateComplexPageMeta(complex);}state.mobileComplexCollapsed=true;state.complexListExpanded=false;selectComplex(button.dataset.key);}));
 }
 function matchesArea(area){
   if(state.area==='all')return true;
