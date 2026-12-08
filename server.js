@@ -505,6 +505,7 @@ function formatSitemap(){
 function json(res,status,body,cacheControl='no-store') { res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':cacheControl}); res.end(JSON.stringify(body)); }
 async function handleRequest(req,res) {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+  if(req.method==='GET'&&url.pathname==='/health')return json(res,200,{status:'ok'});
   if(req.method==='GET'&&url.pathname==='/api/seo')return getSeoPage(req,res,url);
   if(req.method==='GET'&&url.pathname==='/api/rankings')return getRankings(res);
   if(req.method==='GET'&&url.pathname==='/api/rankings-cron')return updateRankings(req,res);
@@ -553,5 +554,5 @@ async function handleRequest(req,res) {
 function sendFile(res,file) {
   fs.readFile(file,(err,body)=>{if(err){res.writeHead(404);return res.end('Not found');}res.writeHead(200,{'Content-Type':MIME[path.extname(file)]||'application/octet-stream'});res.end(body);});
 }
-if(require.main===module)http.createServer(handleRequest).listen(PORT,()=>console.log(`아파트 실거래 조회 서비스: http://localhost:${PORT}`));
+if(require.main===module)http.createServer(handleRequest).listen(PORT,'0.0.0.0',()=>console.log(`아파트 실거래 조회 서비스가 0.0.0.0:${PORT}에서 실행 중입니다.`));
 module.exports=handleRequest;
