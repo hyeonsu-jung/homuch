@@ -341,9 +341,9 @@ async function attachHouseholds(sigunguCode,items) {
       matchesByGroup.set(group.key,matches.map(row=>field(row,'kaptCode')).filter(Boolean));
     }
     const basis=new Map(),codes=[...targets.keys()];
-    for(let i=0;i<codes.length;i++){
-      basis.set(codes[i],await requestAptBasis(codes[i]));
-      if(i<codes.length-1)await new Promise(resolve=>setTimeout(resolve,150));
+    // Start cache reads together; upstreamFetch still applies the configured serial throttle on misses.
+    for(let i=0;i<codes.length;i+=20){
+      await Promise.all(codes.slice(i,i+20).map(async code=>basis.set(code,await requestAptBasis(code))));
     }
     let matchedGroups=0;
     for(const group of groups.values()){
@@ -389,11 +389,8 @@ async function handleRequest(req,res) {
       const months=monthsBetween(from,to);
       const region=REGIONS.find(r=>r.code===code);
       if(!region) return json(res,400,{error:'등록된 지역 코드가 아닙니다.'});
-      const batches=[];
-      for (const month of months) {
-        batches.push(await requestMonth(code,month));
-        if (month !== months[months.length-1]) await new Promise(resolve=>setTimeout(resolve,250));
-      }
+      // Fetch cache entries concurrently. Upstream misses remain throttled within this server instance.
+      const batches=await Promise.all(months.map(month=>requestMonth(code,month)));
       const seen=new Set();
       const items=batches.flat().map(row=>normalize(row,region)).filter(item=>{if(seen.has(item.id))return false;seen.add(item.id);return true;});
       const householdInfo=await attachHouseholds(code,items);
@@ -409,11 +406,8 @@ async function handleRequest(req,res) {
       const months=monthsBetween(from,to);
       const region=REGIONS.find(r=>r.code===code);
       if(!region)return json(res,400,{error:'등록된 지역 코드가 아닙니다.'});
-      const batches=[];
-      for(const month of months){
-        batches.push(await requestRentMonth(code,month));
-        if(month!==months[months.length-1])await new Promise(resolve=>setTimeout(resolve,250));
-      }
+      // Fetch cache entries concurrently. Upstream misses remain throttled within this server instance.
+      const batches=await Promise.all(months.map(month=>requestRentMonth(code,month)));
       const seen=new Set();
       const items=batches.flat().map(row=>normalizeRent(row,region)).filter(item=>{if(seen.has(item.id))return false;seen.add(item.id);return true;});
       return json(res,200,{items,months,observedAt:new Date().toISOString(),hasData:items.length>0});
