@@ -519,6 +519,16 @@ async function handleRequest(req,res) {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   if(req.method==='GET'&&url.pathname==='/health')return json(res,200,{status:'ok'});
   if(req.method==='GET'&&url.pathname==='/api/seo')return getSeoPage(req,res,url);
+  if(req.method==='GET'){
+    const segments=url.pathname.split('/').filter(Boolean).map(segment=>{try{return decodeURIComponent(segment);}catch{return segment;}});
+    const seoUrl=new URL('/api/seo',url.origin);
+    if(segments.length===3&&segments[0]==='region'){
+      seoUrl.searchParams.set('sido',segments[1]);seoUrl.searchParams.set('sigungu',segments[2]);return getSeoPage(req,res,seoUrl);
+    }
+    if(segments.length===4&&segments[0]==='apt'){
+      seoUrl.searchParams.set('sido',segments[1]);seoUrl.searchParams.set('sigungu',segments[2]);seoUrl.searchParams.set('complex',segments[3]);return getSeoPage(req,res,seoUrl);
+    }
+  }
   if(req.method==='GET'&&url.pathname==='/api/rankings')return getRankings(res);
   if(req.method==='GET'&&url.pathname==='/api/rankings-cron')return updateRankings(req,res);
   if(req.method==='GET'&&(url.pathname==='/sitemap.xml'||url.pathname==='/api/sitemap')){res.writeHead(200,{'Content-Type':'application/xml; charset=utf-8','Cache-Control':'public, s-maxage=86400'});return res.end(formatSitemap());}
