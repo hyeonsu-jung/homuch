@@ -1,0 +1,22 @@
+.footer-bottom a{color:#52645e;text-decoration:underline;text-underline-offset:3px}
+.privacy-page{min-height:100vh;display:flex;flex-direction:column}
+.privacy-page>.topbar{width:min(1180px,calc(100% - 40px));margin:0 auto}
+.privacy-home{display:inline-flex;align-items:center;gap:7px;color:#6B6A65;font-size:13px;text-decoration:none}
+.privacy-main{width:min(900px,calc(100% - 40px));margin:38px auto 56px;flex:1}
+.privacy-card{padding:clamp(24px,5vw,56px);border:1px solid rgba(26,26,25,.08);border-radius:20px;background:#fff;box-shadow:0 4px 20px rgba(26,26,25,.04)}
+.privacy-eyebrow{margin:0 0 9px;color:#D95D39;font-size:11px;font-weight:700;letter-spacing:.14em}
+.privacy-card h1{margin:0;color:#1A1A19;font-size:clamp(27px,4vw,36px);letter-spacing:-.04em}
+.privacy-effective{margin:10px 0 25px;color:#77766f;font-size:13px}
+.privacy-intro{padding:17px 19px;border-radius:12px;background:#FAF8F4;color:#45443f;line-height:1.8}
+.privacy-card section{margin-top:29px}
+.privacy-card h2{margin:0 0 10px;color:#1A1A19;font-size:18px;letter-spacing:-.025em}
+.privacy-card p,.privacy-card li{color:#57564f;font-size:14px;line-height:1.85}
+.privacy-card p{margin:8px 0}
+.privacy-card ul{display:grid;gap:5px;margin:0;padding-left:21px}
+.privacy-card a{color:#B94A2A;text-underline-offset:3px}
+.privacy-card address{margin-top:10px;padding:12px 14px;border-radius:10px;background:#FAF8F4;color:#57564f;font-size:14px;font-style:normal;line-height:1.9}
+.privacy-usage{padding-top:22px;border-top:1px solid rgba(26,26,25,.08)}
+.privacy-back{display:inline-flex;margin-top:30px;padding:11px 16px;border-radius:9999px;background:#D95D39;color:white!important;font-size:13px;font-weight:700;text-decoration:none}
+.privacy-footer{display:flex;justify-content:space-between;gap:12px;width:min(900px,calc(100% - 40px));margin:0 auto;padding:18px 0 28px;border-top:1px solid rgba(26,26,25,.08);color:#77766f;font-size:12px}
+.privacy-footer a{color:#1A1A19;font-weight:700;text-decoration:none}
+@media(max-width:600px){.privacy-page>.topbar{width:calc(100% - 28px)}.privacy-main{width:calc(100% - 28px);margin:22px auto 36px}.privacy-card{padding:23px 19px;border-radius:16px}.privacy-card h2{font-size:16px}.privacy-card p,.privacy-card li{font-size:13px}.privacy-footer{width:calc(100% - 28px);flex-direction:column;padding-bottom:24px}}
