@@ -90,7 +90,7 @@
   }
   async function refreshHomuchMapPoints() {
     if(!map)return;
-    const id=++requestId,code=$('#sigungu')?.value||'',params=new URLSearchParams({area:area(),band:selectedBand}),mapBounds=map.getBounds(),sw=mapBounds.getSouthWest(),ne=mapBounds.getNorthEast(),bounds={south:sw.getLat(),west:sw.getLng(),north:ne.getLat(),east:ne.getLng()},boundsKey=[bounds.south,bounds.west,bounds.north,bounds.east,map.getLevel(),area(),code].map(value=>Number.isFinite(Number(value))?Number(value).toFixed(3):value).join('|');
+    const id=++requestId,code=$('#sigungu')?.value||'',params=new URLSearchParams({area:area(),band:selectedBand}),mapBounds=map.getBounds(),sw=mapBounds.getSouthWest(),ne=mapBounds.getNorthEast(),bounds={south:sw.getLat(),west:sw.getLng(),north:ne.getLat(),east:ne.getLng()},boundsKey=[bounds.south,bounds.west,bounds.north,bounds.east,map.getLevel(),area(),code].map(value=>Number.isFinite(Number(value))?Number(value).toFixed(5):value).join('|');
     if(boundsKey===lastBoundsKey)return;lastBoundsKey=boundsKey;
     params.set('south',bounds.south);params.set('west',bounds.west);params.set('north',bounds.north);params.set('east',bounds.east);params.set('zoom',String(map.getLevel()));if(code)params.set('code',code);
     setMapStatus('단지 좌표를 확인하고 있습니다.');

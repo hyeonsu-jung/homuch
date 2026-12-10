@@ -686,8 +686,9 @@ async function queryMapPoints(bounds,area='all'){
 }
 function clusterMapPoints(points,zoom){
   const latestByComplex=new Map();for(const row of points){const key=[row.region_code,row.name,row.dong].join('|'),previous=latestByComplex.get(key);if(!previous||row.trade_date>previous.trade_date)latestByComplex.set(key,row);}points=[...latestByComplex.values()];
-  if(zoom>=11)return points.map(row=>({...row,lat:Number(row.lat),lng:Number(row.lng),amountManwon:Number(row.amount_manwon)||0,date:row.trade_date,code:row.region_code}));
-  const level=zoom<7?'sigungu':'dong',groups=new Map();
+  // Kakao map levels are inverse: a smaller level number means a closer zoom.
+  if(zoom<=9)return points.map(row=>({...row,lat:Number(row.lat),lng:Number(row.lng),amountManwon:Number(row.amount_manwon)||0,date:row.trade_date,code:row.region_code}));
+  const level=zoom>11?'sigungu':'dong',groups=new Map();
   for(const row of points){const key=level==='sigungu'?`${row.sido}|${row.sigungu}`:`${row.sido}|${row.sigungu}|${row.dong}`;let group=groups.get(key);if(!group){group={...row,lat:0,lng:0,count:0,amountManwon:0,amountCount:0,code:row.region_code,cluster:true,clusterLevel:level};groups.set(key,group);}group.lat+=Number(row.lat);group.lng+=Number(row.lng);group.count++;if(Number(row.amount_manwon)>0){group.amountManwon+=Number(row.amount_manwon);group.amountCount++;}}
   return [...groups.values()].map(group=>({...group,lat:group.lat/group.count,lng:group.lng/group.count,amountManwon:group.amountCount?Math.round(group.amountManwon/group.amountCount):0,name:level==='sigungu'?group.sigungu:(group.dong||group.sigungu)}));
 }
@@ -696,7 +697,7 @@ async function getMapPoints(res,url){
   const params=url.searchParams;
   const bounds={south:Number(params.get('south')),west:Number(params.get('west')),north:Number(params.get('north')),east:Number(params.get('east'))},zoom=Number(params.get('zoom'))||8;
   if(Object.values(bounds).every(Number.isFinite)&&bounds.south<bounds.north&&bounds.west<bounds.east){
-    try{const rows=await queryMapPoints(bounds,params.get('area')||'all');if(rows?.length){const points=clusterMapPoints(rows,zoom);return json(res,200,{ready:true,points,total:rows.length,clustered:zoom<11,configured:Boolean(KAKAO_MAP_JS_KEY),geocodingConfigured:Boolean(KAKAO_REST_API_KEY)},'public, s-maxage=180, stale-while-revalidate=600');}}
+    try{const rows=await queryMapPoints(bounds,params.get('area')||'all');if(rows?.length){const points=clusterMapPoints(rows,zoom),total=points.reduce((sum,point)=>sum+(point.cluster?point.count:1),0);return json(res,200,{ready:true,points,total,clustered:zoom>9,configured:Boolean(KAKAO_MAP_JS_KEY),geocodingConfigured:Boolean(KAKAO_REST_API_KEY)},'public, s-maxage=180, stale-while-revalidate=600');}}
     catch(error){console.warn('Map bounds query failed:',error.message);return json(res,503,{error:'지도 단지 자료를 불러오지 못했습니다. Supabase 지도 테이블 설정을 확인해 주세요.'});}
   }
   const snapshot=await getCache('rankings:weekly:v4')||await getStaleCache('rankings:weekly:v4')||await getCache('rankings:weekly:v3')||await getStaleCache('rankings:weekly:v3');
