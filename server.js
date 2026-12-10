@@ -24,7 +24,7 @@ const UPSTREAM_GAP_MS = Number(process.env.UPSTREAM_GAP_MS || 350);
 const UPSTREAM_CONCURRENCY = Math.min(6,Math.max(1,Number(process.env.UPSTREAM_CONCURRENCY) || 5));
 const ROOT = __dirname;
 const REGIONS = require('./public/regions.json');
-const MIME = { '.html':'text/html; charset=utf-8', '.css':'text/css; charset=utf-8', '.js':'text/javascript; charset=utf-8', '.json':'application/json; charset=utf-8', '.svg':'image/svg+xml', '.png':'image/png', '.txt':'text/plain; charset=utf-8' };
+const MIME = { '.html':'text/html; charset=utf-8', '.css':'text/css; charset=utf-8', '.js':'text/javascript; charset=utf-8', '.json':'application/json; charset=utf-8', '.svg':'image/svg+xml', '.png':'image/png', '.jpg':'image/jpeg', '.jpeg':'image/jpeg', '.txt':'text/plain; charset=utf-8' };
 const cache = new Map();
 const inFlight = new Map();
 const dailyUsage = new Map();
@@ -34,6 +34,7 @@ let nationalComplexError = '';
 let nationalComplexRetryAt = 0;
 let weeklyRankingError = '';
 let weeklyRankingRetryAt = 0;
+let mapGeocodeFailure = '';
 let upstreamActive = 0;
 const upstreamSlotWaiters = [];
 let upstreamStartQueue = Promise.resolve();
@@ -671,7 +672,10 @@ async function geocodeComplex(item){
   try{
     const endpoint=new URL('https://dapi.kakao.com/v2/local/search/keyword.json');endpoint.searchParams.set('query',query);endpoint.searchParams.set('size','1');
     const response=await fetch(endpoint,{headers:{Authorization:`KakaoAK ${KAKAO_REST_API_KEY}`},signal:AbortSignal.timeout(6000)});
-    if(!response.ok){console.warn('Kakao geocoding failed:',response.status,item.name);return null;}
+    if(!response.ok){
+      mapGeocodeFailure=response.status===401||response.status===403?`Kakao REST API 인증/권한 오류 (HTTP ${response.status}). Kakao 앱의 지도 API 사용 설정과 REST 키를 확인하세요.`:response.status===429?`Kakao REST API 일일 한도 초과 (HTTP ${response.status}). 잠시 후 다시 시도해 주세요.`:`Kakao 좌표 검색 오류 (HTTP ${response.status}).`;
+      console.warn('Kakao geocoding failed:',response.status,item.name);return null;
+    }
     const data=await response.json(),place=data.documents?.[0];if(!place)return null;
     const point={lat:Number(place.y),lng:Number(place.x)};if(!Number.isFinite(point.lat)||!Number.isFinite(point.lng))return null;
     await setCache(key,point);return point;
@@ -679,14 +683,15 @@ async function geocodeComplex(item){
 }
 async function getMapConfig(res){return json(res,200,{mapKey:KAKAO_MAP_JS_KEY,enabled:Boolean(KAKAO_MAP_JS_KEY),geocodingEnabled:Boolean(KAKAO_REST_API_KEY)});}
 async function getMapPoints(res,url){
+  mapGeocodeFailure='';
   const snapshot=await getCache('rankings:weekly:v4')||await getStaleCache('rankings:weekly:v4')||await getCache('rankings:weekly:v3')||await getStaleCache('rankings:weekly:v3');
-  if(!snapshot)return json(res,200,{ready:false,points:[],message:'지도 자료를 준비하고 있습니다.'});
+  if(!snapshot)return json(res,200,{ready:false,points:[],configured:Boolean(KAKAO_MAP_JS_KEY),geocodingConfigured:Boolean(KAKAO_REST_API_KEY),message:'지도 자료를 준비하고 있습니다.'});
   const candidates=mapCandidates(snapshot,{code:url.searchParams.get('code')||'',area:url.searchParams.get('area')||'all',band:url.searchParams.get('band')||'20down'});
   const points=[];
   for(let i=0;i<candidates.length;i+=4){
     const batch=await Promise.all(candidates.slice(i,i+4).map(async item=>{const coordinate=await geocodeComplex(item);return coordinate?{...item,...coordinate}:null;}));points.push(...batch.filter(Boolean));
   }
-  return json(res,200,{ready:true,points,configured:Boolean(KAKAO_MAP_JS_KEY),geocodingConfigured:Boolean(KAKAO_REST_API_KEY),generatedAt:snapshot.generatedAt},'public, s-maxage=3600, stale-while-revalidate=21600');
+  return json(res,200,{ready:true,points,configured:Boolean(KAKAO_MAP_JS_KEY),geocodingConfigured:Boolean(KAKAO_REST_API_KEY),geocodeFailure:mapGeocodeFailure||undefined,generatedAt:snapshot.generatedAt},'public, s-maxage=3600, stale-while-revalidate=21600');
 }
 function refreshWeeklyRankings(){
   if(weeklyRankingRefresh)return weeklyRankingRefresh;
@@ -708,6 +713,7 @@ function json(res,status,body,cacheControl='no-store') { res.writeHead(status,{'
 async function handleRequest(req,res) {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   if(req.method==='GET'&&url.pathname==='/')return serveHome(res);
+  if(req.method==='GET'&&(url.pathname==='/privacy'||url.pathname==='/privacy/'))return sendFile(res,path.join(ROOT,'public','privacy.html'));
   if(req.method==='GET'&&url.pathname==='/health')return json(res,200,{status:'ok'});
   if(req.method==='GET'&&url.pathname==='/api/seo')return getSeoPage(req,res,url);
   if(req.method==='GET'&&url.pathname==='/api/complex-search')return searchComplexDirectory(res,url);

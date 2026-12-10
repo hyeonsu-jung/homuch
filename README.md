@@ -126,7 +126,7 @@ Railway 실행 시 `RAILWAY_SERVICE_ID`가 있으면 주간 랭킹 캐시가 없
 
 ## SEO 및 공유 미리보기
 
-공유용 기본 OG 이미지는 [`public/og_image.png`](public/og_image.png)이며 사이트에서 `https://homuch.com/og_image.png`로 제공합니다. 홈 및 단지·지역 페이지에 제목, 설명, canonical, Open Graph 메타 정보를 제공합니다. 지역 URL은 국가·지역 slug 규칙으로 서버가 직접 렌더링하며, sitemap에는 현재 `public/regions.json`에 등록된 지역 페이지가 포함됩니다.
+공유용 기본 OG 이미지는 [`public/og_image.jpg`](public/og_image.jpg)이며 사이트에서 `https://homuch.com/og_image.jpg`로 제공합니다. 홈 및 단지·지역 페이지에 제목, 설명, canonical, Open Graph 메타 정보를 제공합니다. 지역 URL은 국가·지역 slug 규칙으로 서버가 직접 렌더링하며, sitemap에는 현재 `public/regions.json`에 등록된 지역 페이지가 포함됩니다.
 
 ## 지역 코드 목록
 

@@ -73,29 +73,31 @@
   function renderMapList(points) {
     $('#mapList').innerHTML=points.length?points.map((item,index)=>`<button type="button" class="map-list-item" data-map-index="${index}"><span><strong>${escape(item.name)}</strong><small>${escape([item.sido,item.sigungu,item.dong].filter(Boolean).join(' '))} · ${item.area?`${item.area.toFixed(1)}㎡`:''}</small></span><b>${money(item.amountManwon)}</b></button>`).join(''):'<p class="curation-placeholder">지도에 표시할 단지 좌표가 없습니다.</p>';
   }
-  function drawPoints(points) {
+  function drawPoints(points, geocodeFailure='') {
     clearOverlays();$('#mapInlineMessage')?.remove();currentPoints=points; renderMapList(points);
     if(!map)return;
     const bounds=new kakao.maps.LatLngBounds();
     points.forEach(item=>{
       const position=new kakao.maps.LatLng(item.lat,item.lng);bounds.extend(position);
-      const overlay=new kakao.maps.CustomOverlay({position,content:`<button class="price-map-pin" type="button" aria-label="${escape(item.name)} ${money(item.amountManwon)}">${money(item.amountManwon)}</button>`,yAnchor:1});
+      const content=document.createElement('button');content.type='button';content.className='price-map-pin';content.setAttribute('aria-label',`${escape(item.name)} ${money(item.amountManwon)}`);content.textContent=money(item.amountManwon);content.addEventListener('click',()=>openPoint(item));
+      const overlay=new kakao.maps.CustomOverlay({position,content,yAnchor:1});
       overlay.setMap(map);overlays.push(overlay);
-      overlay.getContent().querySelector('button').addEventListener('click',()=>openPoint(item));
     });
     if(points.length)map.setBounds(bounds);
     else if(!state.rankings?.ready)setMapMessage('주요 단지 가격을 불러오고 있어요.','집계된 이전 스냅샷이 준비되면 지도 핀이 나타납니다.');
+    else if(geocodeFailure)setMapMessage(geocodeFailure,'Railway의 Kakao REST 키와 Kakao Developers 앱 권한을 확인해 주세요.');
     else if(!($('#mapStatus')?.textContent||'').includes('REST 키'))setMapMessage('표시할 단지 좌표가 없습니다.','Kakao REST 키와 지역별 거래 자료를 확인해 주세요.');
   }
   async function refreshHomuchMapPoints() {
     if(!map)return;
     const id=++requestId,code=$('#sigungu')?.value||'',params=new URLSearchParams({area:area(),band:selectedBand});if(code)params.set('code',code);
     setMapStatus('단지 좌표를 확인하고 있습니다.');
-    try{const response=await fetch(`/api/map-points?${params}`,{headers:{Accept:'application/json'}}),data=await response.json();if(id!==requestId)return;
+    try{const response=await fetch(`/api/map-points?${params}`,{headers:{Accept:'application/json'}}),data=await parseApiJson(response,'지도 좌표');if(id!==requestId)return;
+      if(!response.ok)throw new Error(data.error||`지도 좌표 조회에 실패했습니다 (HTTP ${response.status}).`);
       if(!data.configured){setMapMessage('Kakao JavaScript 키가 필요합니다.','Railway 변수 KAKAO_MAP_JS_KEY 및 homuch.com 등록을 확인하세요.');return;}
       if(!data.geocodingConfigured){setMapMessage('지도는 준비됐지만 Kakao REST 키가 필요합니다.','Railway 변수 KAKAO_REST_API_KEY를 등록하면 조회 좌표를 Supabase 캐시에 저장합니다.');return;}
-      drawPoints(data.points||[]);setMapStatus(data.points?.length?`${data.points.length}개 단지 · 좌표 캐시 재사용`:'표시 가능한 핀 없음');
-    }catch{if(id===requestId)setMapStatus('단지 좌표 조회에 실패했습니다.');}
+      drawPoints(data.points||[],data.geocodeFailure||'');setMapStatus(data.points?.length?`${data.points.length}개 단지 · 좌표 캐시 재사용`:data.geocodeFailure||'표시 가능한 핀 없음');
+    }catch(error){if(id===requestId)setMapStatus(error.message||'단지 좌표 조회에 실패했습니다.');}
   }
   function openPoint(item) {
     if(!item)return;
@@ -103,7 +105,6 @@
     $('#previewTitle').textContent=item.name;$('#previewLocation').textContent=[item.sido,item.sigungu,item.dong].filter(Boolean).join(' ');$('#previewPrice').textContent=money(item.amountManwon);$('#previewChange').textContent='최근 실거래가';$('#previewSave').disabled=false;
     if(item.series)renderRankingChart(item.series);
     const point=currentPoints.find(row=>pointId(row)===pointId(item));if(point&&map)map.panTo(new kakao.maps.LatLng(point.lat,point.lng));
-    visitRankedComplex(item.code,item.name,item.dong,item.jibun);
   }
   function showSelectedCard(item){
     if(!item)return;

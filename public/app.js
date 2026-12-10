@@ -242,6 +242,7 @@ function handleSavedClick(event){
 async function visitRankedComplex(code,name,dong='',jibun=''){
   const region=state.regions.find(item=>item.code===code);if(!region)return;
   await visitSavedRecord({code,sido:region.sido,sigungu:region.sigungu,name,dong,jibun,lastSeenDate:''});
+  $('#results').scrollIntoView({behavior:'smooth',block:'start'});
 }
 async function loadSeoLanding(){
   const node=$('#seoBootstrap');if(!node)return;

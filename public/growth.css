@@ -15,9 +15,19 @@ body{background:#FAFAF8;color:#1A1A19;font-family:'Pretendard','Noto Sans KR',-a
 @media(max-width:680px){.intro{padding:32px 0 17px}.intro h1{font-size:29px;line-height:1.28}.intro-copy{font-size:13px}.search-panel{margin-bottom:16px;padding:15px 14px 12px;border-radius:20px}.search-topline{margin:0 2px 12px}.search-topline .panel-title{font-size:13px}.form-grid{grid-template-columns:1fr;gap:8px}.field{padding:0}.field select,.field input{height:44px;background:#FAFAF8;font-size:16px}.search-button{grid-column:1/-1;height:46px}.quick-period{justify-content:flex-start;flex-wrap:wrap;margin-top:9px;font-size:11px}.quick-period button{min-height:32px;font-size:11px}.dashboard-grid{grid-template-columns:1fr;gap:13px;margin-bottom:20px}.dashboard-grid>.card{padding:19px 16px;border-radius:18px}.ranking-heading h2{font-size:18px}.ranking-panel .ranking-tabs{margin:14px 0 7px}.ranking-tabs button{min-height:38px;padding:0 7px;font-size:11px}.ranking-item{grid-template-columns:34px minmax(0,1fr) auto;min-height:64px;padding:10px 2px}.ranking-number{font-size:15px}.ranking-main strong{font-size:13px}.ranking-main small{font-size:10px}.ranking-value{font-size:14px}.preview-head{gap:9px}.preview-copy h2{font-size:18px}.preview-copy h2 span{font-size:14px}.preview-price{font-size:28px}.preview-actions{gap:6px}.preview-save{min-height:34px;padding:0 10px;font-size:11px}.preview-details{font-size:10px}.preview-chart-heading{margin-top:17px}.preview-chart{min-height:175px}.preview-trend-svg{min-height:165px}.preview-axis{font-size:10px}.preview-chart-foot{font-size:9px}.preview-panel .saved-section{padding:10px 0 0}.preview-panel .saved-toolbar{flex-wrap:wrap}.preview-panel .saved-tabs{margin-left:auto}}
 
 @media(max-width:680px){
+  .intro{padding:22px 0 9px}
+  .intro h1{font-size:25px;line-height:1.22}
+  .intro-copy{margin-top:5px;font-size:12px}
+  .search-panel{margin-bottom:9px;padding:10px 10px 8px}
+  .search-topline{margin:0 2px 7px}
   .form-grid{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px 7px}
+  .form-grid{gap:5px 6px}
   .form-grid .field{min-width:0}
+  .form-grid .field{gap:2px}
+  .form-grid .field>span{font-size:10px}
+  .form-grid .field select,.form-grid .field input{height:40px}
   .form-grid .search-button{grid-column:1/-1}
+  .form-grid .search-button{height:42px}
   .search-panel .quick-period{gap:8px;margin-top:6px}
   .search-panel .quick-period button{min-height:28px;padding:0 4px}
   .results{scroll-margin-top:12px}
