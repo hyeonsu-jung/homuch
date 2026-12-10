@@ -97,6 +97,7 @@ async function init() {
   await loadSeoLanding();
 }
 function normalizeComplexQuery(value){return String(value||'').normalize('NFKC').toLocaleLowerCase('ko').replace(/[\s\p{P}\p{S}\p{Cf}]/gu,'');}
+function normalizeApartmentLookupName(value){return normalizeComplexQuery(value).replace(/아파트$/,'');}
 function handleComplexLookupInput(){
   clearTimeout(state.complexLookupTimer);
   const query=$('#complexLookup').value.trim(),sequence=++state.complexLookupSequence;
@@ -113,11 +114,12 @@ async function fetchComplexLookup(query,sequence,attempt=0){
     const response=await fetch(`/api/complex-search?q=${encodeURIComponent(query)}`,{cache:'no-store',headers:{Accept:'application/json'}}),data=await parseApiJson(response,'단지 검색');
     if(sequence!==state.complexLookupSequence)return;
     if(!response.ok)throw new Error(data.error||'검색 결과를 불러오지 못했습니다.');
-    if(data.updating&&!(data.results||[]).length&&attempt<75){$('#complexLookupResults').innerHTML='<div class="complex-lookup-empty">전국 단지 목록도 확인하고 있어요…</div>';setTimeout(()=>fetchComplexLookup(query,sequence,attempt+1),1800);return;}
+    if(data.updating&&!(data.results||[]).length){const delay=Math.min(1800*Math.pow(1.35,Math.min(attempt,7)),10000),message=attempt>8?'전국 단지 목록을 계속 준비하고 있습니다. 완료되면 검색 결과가 표시됩니다.':'전국 단지 목록도 확인하고 있어요…';$('#complexLookupResults').innerHTML=`<div class="complex-lookup-empty">${message}</div>`;setTimeout(()=>fetchComplexLookup(query,sequence,attempt+1),delay);return;}
     if(!data.ready||data.updating&&!(data.results||[]).length){renderComplexLookupMessage(data.message||'단지 검색 자료가 아직 준비되지 않았습니다. 지역 선택으로 찾거나 잠시 후 다시 시도해 주세요.');return;}
-    renderComplexLookupResults(data.results||[],data.message||'');
-  }catch{
-    if(sequence===state.complexLookupSequence)renderComplexLookupMessage('검색 결과를 불러오지 못했습니다. 지역을 선택해 거래 내역에서 찾아보세요.');
+    const emptyMessage=data.searchableCount!=null?`현재 ${formatNumber(data.searchableCount)}개 단지 목록에서 일치 항목을 찾지 못했습니다.`:'';
+    renderComplexLookupResults(data.results||[],data.message||emptyMessage);
+  }catch(error){
+    if(sequence===state.complexLookupSequence)renderComplexLookupMessage(`${error.message||'검색 결과를 불러오지 못했습니다.'} 지역을 선택해 거래 내역에서 찾아보세요.`);
   }
 }
 function renderComplexLookupMessage(message){
@@ -142,7 +144,7 @@ function handleComplexLookupKeydown(event){
   else if(event.key==='Enter'&&state.complexLookupItems.length){event.preventDefault();openComplexSearchResult(state.complexLookupActive);}
 }
 function openComplexSearchResult(index){const item=state.complexLookupItems[index];if(item?.url)location.assign(item.url);}
-function closeComplexLookup(){$('#complexLookupResults').classList.add('hidden');$('#complexLookup').setAttribute('aria-expanded','false');}
+function closeComplexLookup(){clearTimeout(state.complexLookupTimer);state.complexLookupSequence++;$('#complexLookupResults').classList.add('hidden');$('#complexLookup').setAttribute('aria-expanded','false');}
 function focusRegionSearch(){$('#complexLookup').value='';state.complexLookupItems=[];closeComplexLookup();$('#searchPanel').scrollIntoView({behavior:'smooth',block:'start'});setTimeout(()=>$('#sido').focus({preventScroll:true}),250);}
 function setDefaultMonths(count) {
   const now = new Date();
@@ -241,7 +243,7 @@ async function loadSeoLanding(){
   const region=state.regions.find(item=>item.code===data.code);if(!region)return;
   $('#sido').value=region.sido;updateDistricts();$('#sigungu').value=region.code;setDefaultMonths(6);
   await search(null);
-  if(data.complexName){const candidates=state.complexes.filter(item=>item.name===data.complexName),complex=candidates.find(item=>item.dong===data.complexDong)||(candidates.length===1?candidates[0]:null);if(complex){recordRecent(complex);state.mobileComplexCollapsed=true;selectComplex(complex.key);const now=new Date(),firstRecentDay=new Date(now.getFullYear(),now.getMonth()-2,1).toISOString().slice(0,10),hasRecentSeoTrade=complex.items.some(item=>item.date>=firstRecentDay);if(hasRecentSeoTrade){history.replaceState({},'',complexSeoUrl(region,complex));updateComplexPageMeta(complex);}}else showNotice(`${data.complexName} 단지의 최근 6개월 거래를 확인하지 못했습니다. 지역 내 거래 내역에서 단지를 찾아보세요.`,true);}
+  if(data.complexName){const target=normalizeApartmentLookupName(data.complexName),candidates=state.complexes.filter(item=>normalizeApartmentLookupName(item.name)===target),complex=candidates.find(item=>item.dong===data.complexDong)||(candidates.length===1?candidates[0]:null);if(complex){recordRecent(complex);state.mobileComplexCollapsed=true;selectComplex(complex.key);const now=new Date(),firstRecentDay=new Date(now.getFullYear(),now.getMonth()-2,1).toISOString().slice(0,10),hasRecentSeoTrade=complex.items.some(item=>item.date>=firstRecentDay);if(hasRecentSeoTrade){history.replaceState({},'',complexSeoUrl(region,complex));updateComplexPageMeta(complex);}}else showNotice(`${data.complexName} 단지의 최근 6개월 거래를 확인하지 못했습니다. 지역 내 거래 내역에서 단지를 찾아보세요.`,true);}
 }
 async function loadRankings(attempt=0){
   try{const response=await fetch('/api/rankings',{cache:'no-store',headers:{Accept:'application/json'}});const data=await parseApiJson(response,'주간 랭킹');if(!response.ok)throw new Error(data.error||'랭킹을 불러오지 못했습니다.');state.rankings=data;renderRankings();if(data.updating&&attempt<20)setTimeout(()=>loadRankings(attempt+1),15000);}
