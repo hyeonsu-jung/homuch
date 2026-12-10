@@ -12,6 +12,9 @@
 - 전월세 실거래 조회, 계약기간·계약구분·갱신요구권 표시, 비교 전세가율
 - 공동주택 기본정보 API를 이용한 단지 세대수 표시
 - 주간 신고가·신저가·급락·거래량 랭킹
+- Kakao 지도 가격 핀, 84㎡대 가격 구간별 인기 단지, 시·군·구 신고가 집중도
+- 카카오 좌표 서버 캐싱: Supabase `api_cache`를 사용하며 단지별 최초 조회 뒤 재사용
+- 홈/지역 페이지의 랭킹·큐레이션과 지역 거래 요약을 서버 HTML에 포함해 검색봇도 초기 내용을 읽을 수 있습니다.
 - 로그인 없이 브라우저에 저장하는 관심 단지·최근 본 단지와 새 거래 표시
 - 거래 금액에서 여는 취득세·중개보수·대출 상환액 참고 계산기
 - 지역·단지별 검색용 페이지, 페이지 메타태그, sitemap, Open Graph 공유 이미지
@@ -51,6 +54,8 @@ npm start
 | `SUPABASE_URL` | 권장 | Supabase 프로젝트 URL. |
 | `SUPABASE_SERVICE_ROLE_KEY` | 권장 | 서버 전용 Secret/service-role 키. Publishable/anon 키가 아닙니다. |
 | `SUPABASE_CACHE_TABLE` | 선택 | 캐시 테이블명. 기본값은 `api_cache`입니다. |
+| `KAKAO_MAP_JS_KEY` | 지도 표시 시 필요 | Kakao Developers JavaScript 키. Kakao 앱 플랫폼에 `https://homuch.com`과 로컬 개발 도메인을 등록합니다. |
+| `KAKAO_REST_API_KEY` | 지도 가격 핀 시 필요 | 서버에서 Kakao Local 키워드 지오코딩을 할 때 쓰는 REST API 키. Railway에만 두며 좌표는 Supabase 캐시에 1년 저장합니다. |
 | `MOLIT_DAILY_BUDGET` | 선택 | 매매 API 서버 보호 호출 한도. 기본 `8000`회/일. |
 | `RENT_DAILY_BUDGET` | 선택 | 전월세 API 보호 호출 한도. 기본 `8000`회/일. |
 | `KAPT_DAILY_BUDGET` | 선택 | 공동주택 API 보호 호출 한도. 기본 `4000`회/일. |
@@ -61,9 +66,11 @@ npm start
 
 ## Supabase 설정
 
-프로젝트의 SQL Editor에서 [`supabase/schema.sql`](supabase/schema.sql)을 한 번 실행합니다. 이 스크립트는 `api_cache`, `api_daily_usage` 테이블과 `consume_api_call_limit` 함수를 생성합니다. 이후 Railway Variables에 `SUPABASE_URL`과 서버 전용 `SUPABASE_SERVICE_ROLE_KEY`를 등록하고 서비스를 재배포합니다.
+프로젝트의 SQL Editor에서 [`supabase/schema.sql`](supabase/schema.sql)을 한 번 실행합니다. 이 스크립트는 `api_cache`, `api_daily_usage` 테이블과 `consume_api_call_limit` 함수를 생성합니다. 지도 좌표도 기존 `api_cache`를 사용하므로 별도 테이블이 필요하지 않습니다. 이후 Railway Variables에 `SUPABASE_URL`과 서버 전용 `SUPABASE_SERVICE_ROLE_KEY`를 등록하고 서비스를 재배포합니다.
 
 Supabase를 설정하지 않아도 단일 서버 프로세스 메모리 캐시로 앱은 실행되지만, 서버 재시작·다중 인스턴스 간에는 캐시와 일일 한도 사용량을 공유하지 못합니다. Supabase 오류 시 관련 경고가 서버 로그에 기록됩니다.
+
+지도 좌표 캐시는 별도 SQL 없이 기존 `api_cache`를 씁니다. Kakao Developers에서 JavaScript 키와 REST 키를 각각 발급하고, JavaScript 앱 설정의 Web 플랫폼에 `https://homuch.com`을 추가해야 합니다. 지도 JavaScript 키는 브라우저에 전달되며 REST 키는 서버 지오코딩에만 사용됩니다.
 
 ## Railway 배포
 
@@ -85,6 +92,8 @@ Railway 실행 시 `RAILWAY_SERVICE_ID`가 있으면 주간 랭킹 캐시가 없
 | `/api/transactions?code=11680&from=2026-01&to=2026-06` | 매매 실거래 조회 |
 | `/api/rents?code=11680&from=2026-01&to=2026-06` | 전월세 실거래 조회 |
 | `/api/rankings` | 주간 아파트 랭킹 집계 |
+| `/api/map-config` | Kakao 지도 키 등록 여부(브라우저 표시용 JavaScript 키만 반환) |
+| `/api/map-points` | 랭킹 단지, 면적·지역 필터를 적용한 가격 핀과 캐시 좌표 |
 | `/region/seoul/jongno` | 지역별 SEO 페이지 예시 |
 | `/apt/seoul/jongno/{complex-slug}` | 단지별 SEO 페이지 형태 |
 | `/sitemap.xml` | 지역 페이지 사이트맵 |
@@ -110,6 +119,7 @@ Railway 실행 시 `RAILWAY_SERVICE_ID`가 있으면 주간 랭킹 캐시가 없
 - 신고가·신저가와 직전 거래 대비 변화는 현재 검색 자료 안의 같은 단지·같은 면적 거래를 기준으로 계산합니다.
 - 전세가율은 같은 단지의 면적·시점이 가까운 신고 전세 거래가 있을 때 비교값으로 표시합니다. 호가나 현재 매물 가격은 아닙니다.
 - 주간 랭킹은 현재 서울·수도권·광역시의 주요 11개 시·군·구 자료를 대상으로 최근 7일 신고 내역을 6개월 거래와 비교합니다. 신고가·신저가는 같은 단지·같은 면적 이력이 있어야 하며 급락은 직전 거래 대비 5% 이상 하락한 신고입니다. 거래량 탭은 최근 7일 신고 건수를 집계합니다.
+- 신고가 집중 지역은 최근 30일 신고 건을 최근 6개월의 비슷한 전용면적 거래 최고가와 비교하며, 비율과 신고 건수로 정렬합니다. 가격대별 인기 단지는 80~90㎡ 거래의 최근 3개월 단지별 거래량을 같은 11개 시·군·구 범위에서 집계합니다.
 - 매수 비용 계산기는 일반 주택 취득세율의 단순 추정, 입력한 중개보수율, LTV·금리·상환기간을 적용한 원리금균등 상환 추정입니다. 다주택·법인·감면·중과, 농어촌특별세, 대출 심사는 반영하지 않습니다.
 - 세대수는 실거래 단지와 K-apt 등록 단지를 명확히 연결할 수 있을 때만 표시됩니다. 등록 정보가 없거나 매칭이 모호하면 값이 비어 있을 수 있습니다.
 - 실거래 신고·정정·해제 시점에 따라 자료가 달라질 수 있으며, 결과는 투자·대출·세금 의사결정의 확정값이 아닙니다.

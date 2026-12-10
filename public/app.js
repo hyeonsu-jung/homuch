@@ -55,6 +55,8 @@ function updateComplexPageMeta(complex){
 
 async function init() {
   const dashboard=$('.dashboard-grid'),notice=$('#notice'),loading=$('#loading'),results=$('#results');
+  $('#mapSidebarSearch')?.append($('#complexLookupBox'));
+  $('#rankingPanel')?.append($('#savedSection'));
   if(dashboard&&notice&&loading&&results){dashboard.before(notice,loading,results);}
   setDefaultMonths(6);
   try {
@@ -184,7 +186,11 @@ function renderSavedCollections(){
   const activeItems=state.savedTab==='favorite'?state.favorites:state.recents;
   document.querySelectorAll('[data-saved-tab]').forEach(button=>{const tab=button.dataset.savedTab;button.classList.toggle('active',tab===state.savedTab);button.setAttribute('aria-pressed',String(tab===state.savedTab));button.innerHTML=`${tab==='favorite'?'관심 단지':'최근 본 단지'} <span>${tab==='favorite'?state.favorites.length:state.recents.length}</span>`;});
   $('#savedList').innerHTML=render(activeItems,state.savedTab);
-  section.classList.toggle('hidden',!state.favorites.length&&!state.recents.length);
+  section.classList.remove('hidden');
+  const briefing=$('#savedBriefing');
+  if(briefing){
+    briefing.innerHTML=state.favorites.length?`<p class="saved-briefing-note">관심 단지 ${state.favorites.length}곳의 최근 거래를 확인할 수 있어요.</p>`:`<div class="saved-example"><span>★ 래미안 · 최근 거래 24.8억</span><span>★ 신현대 · 신고가 알림</span><button type="button" data-saved-example>＋ 관심 단지 등록</button></div>`;
+  }
 }
 function recordRecent(complex){
   const record=currentComplexRecord(complex),id=savedId(record);
@@ -257,10 +263,11 @@ function renderRankings(){
   const updated=data.generatedAt?`업데이트 ${new Intl.DateTimeFormat('ko-KR',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}).format(new Date(data.generatedAt))}`:'집계 준비 중';
   $('#rankingUpdated').textContent=data.updating?`${updated} · 새 자료 갱신 중`:data.refreshMessage?`${updated} · 갱신 실패, 이전 집계 표시 중`:data.stale?`${updated} · 이전 집계 표시 중`:updated;
   const category=state.rankingCategory||'high',items=data.rankings?.[category]||[];
-  if(!data.ready||!items.length){$('#rankingList').innerHTML=!data.ready?`<div class="ranking-loading" aria-label="주간 단지 순위를 불러오고 있습니다."><i></i><i></i><i></i><i></i><i></i></div><p class="ranking-empty">${escapeHtml(data.message||'이번 주 순위를 준비하고 있어요.')}</p>`:`<p class="ranking-empty">${escapeHtml(data.refreshMessage||data.message||'이번 주 조건에 맞는 신고가 없습니다.')}</p>`;state.selectedRankingKey='';renderRankingPreview(null,category);return;}
+  if(!data.ready||!items.length){$('#rankingList').innerHTML=!data.ready?`<div class="ranking-loading" aria-label="주간 단지 순위를 불러오고 있습니다."><i></i><i></i><i></i><i></i><i></i></div><p class="ranking-empty">${escapeHtml(data.message||'이번 주 순위를 준비하고 있어요.')}</p>`:`<p class="ranking-empty">${escapeHtml(data.refreshMessage||data.message||'이번 주 조건에 맞는 신고가 없습니다.')}</p>`;state.selectedRankingKey='';renderRankingPreview(null,category);if(window.renderHomuchMapCurations)window.renderHomuchMapCurations(data);return;}
   const selected=items.find(item=>rankingItemKey(item)===state.selectedRankingKey)||items[0];state.selectedRankingKey=rankingItemKey(selected);
   $('#rankingList').innerHTML=items.slice(0,10).map((item,index)=>{const key=rankingItemKey(item),value=category==='volume'?`${item.count||0}건`:won(item.amountManwon);return `<button class="ranking-item ${key===state.selectedRankingKey?'is-selected':''}" type="button" data-ranking-complex data-ranking-key="${escapeHtml(key)}" aria-pressed="${key===state.selectedRankingKey}"><span class="ranking-number">${String(index+1).padStart(2,'0')}</span><span class="ranking-main"><strong>${escapeHtml(item.name)}</strong><small>${escapeHtml(`${item.sido} ${item.sigungu} ${item.dong||''}`.trim())}</small></span><span class="ranking-value">${escapeHtml(value)}</span></button>`;}).join('');
   renderRankingPreview(selected,category);
+  if(window.renderHomuchMapCurations)window.renderHomuchMapCurations(data);
 }
 function rankingItemKey(item){return [item.code,item.name,item.dong,item.jibun,item.area||''].join('|');}
 function renderRankingPreview(item,category='high'){
@@ -277,6 +284,7 @@ function renderRankingPreview(item,category='high'){
   save.disabled=false;save.classList.toggle('is-saved',favorite);save.textContent=favorite?'★ 저장됨':'☆ 저장';details.disabled=false;
   $('#previewTradeCount').textContent=`${item.series?.reduce((sum,row)=>sum+row.count,0)||0}건 거래 · 전용 ${item.area?item.area.toFixed(2)+'㎡':'면적 전체'}`;
   renderRankingChart(item.series||[]);
+  if(window.highlightHomuchMapComplex)window.highlightHomuchMapComplex(item);
 }
 function renderRankingChart(series){
   const host=$('#previewChart'),points=series.map((row,index)=>({...row,index})).filter(row=>Number.isFinite(row.average));
@@ -341,6 +349,7 @@ function applyTransactionSnapshot(data,{stale=false}={}){
   $('#updatedAt').textContent=stale?'최근 조회 결과 · 새 자료 확인 중':`마지막 확인 ${new Intl.DateTimeFormat('ko-KR',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}).format(new Date(state.observedAt))}`;
   $('#totalCount').textContent=formatNumber(state.items.length);$('#filterSummary').textContent=`전체 법정동 · 전체 면적 · ${formatNumber(state.items.length)}건`;
   $('#results').classList.remove('hidden');$('#welcome').classList.add('hidden');updateFavoriteNewCounts();buildComplexes();renderResults();
+  if(window.refreshHomuchMapPoints)window.refreshHomuchMapPoints();
 }
 function buildComplexes() {
   const previousKey=state.selectedKey;

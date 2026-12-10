@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f6f7f8">
+  <link rel="canonical" href="https://homuch.com/">
   <title>집값 얼마지? 호머치 HOMUCH | 아파트 실거래가</title>
   <meta name="description" content="전국 아파트 실거래가와 단지별 시세 흐름을 한눈에. 신고가·신저가, 거래량, 전월세와 전세가율까지 호머치에서 확인하세요.">
   <meta property="og:type" content="website">
@@ -37,6 +38,7 @@
   <link rel="stylesheet" href="/mobile.css">
   <link rel="stylesheet" href="/growth.css?v=dashboard">
   <link rel="stylesheet" href="/search.css?v=1">
+  <link rel="stylesheet" href="/map-dashboard.css?v=1">
 </head>
 <body>
   <div class="app-shell">
@@ -74,12 +76,28 @@
 
       <section class="dashboard-grid" aria-label="이번 주 아파트 대시보드">
         <section id="rankingPanel" class="ranking-panel card" aria-labelledby="rankingTitle">
+          <div id="mapSidebarSearch"></div>
           <div class="ranking-heading"><h2 id="rankingTitle">이번 주 아파트 흐름</h2><span id="rankingUpdated" class="subtle">랭킹 준비 중</span></div>
           <div class="ranking-tabs" role="tablist" aria-label="주간 단지 랭킹"><button type="button" data-ranking="high" class="active">신고가</button><button type="button" data-ranking="low">신저가</button><button type="button" data-ranking="drop">급락</button><button type="button" data-ranking="volume">거래량</button></div>
           <div id="rankingList" class="ranking-list" aria-live="polite"><div class="ranking-loading" aria-label="주간 단지 순위를 불러오고 있습니다."><i></i><i></i><i></i><i></i><i></i></div></div>
+          <section class="curation-panel" aria-labelledby="highDistrictTitle">
+            <div class="curation-heading"><div><h3 id="highDistrictTitle">신고가 집중 지역</h3><p>최근 30일 거래 · 최근 6개월 기준</p></div><div class="curation-tabs compact"><button type="button" data-region-sort="ratio" class="active">비율</button><button type="button" data-region-sort="count">건수</button></div></div>
+            <ol id="highDistrictList" class="curation-list"><li class="curation-placeholder">집계 자료를 불러오고 있습니다.</li></ol>
+          </section>
+          <section class="curation-panel" aria-labelledby="popularTitle">
+            <div class="curation-heading"><div><h3 id="popularTitle">가격대별 인기 단지</h3><p>전용 84㎡대 · 최근 3개월 거래량</p></div></div>
+            <div class="popular-filters"><label>시·도<select id="popularSido"><option value="all">전국</option></select></label></div>
+            <div class="curation-tabs popular-bands"><button type="button" data-popular-band="30up">30억↑</button><button type="button" data-popular-band="20down" class="active">20억↓</button><button type="button" data-popular-band="15down">15억↓</button><button type="button" data-popular-band="10down">10억↓</button><button type="button" data-popular-band="5down">5억↓</button></div>
+            <ol id="popularList" class="curation-list"><li class="curation-placeholder">집계 자료를 불러오고 있습니다.</li></ol>
+          </section>
         </section>
 
         <section id="rankingPreview" class="preview-panel card" aria-live="polite">
+          <div class="map-toolbar"><strong>단지 시세 지도</strong><label>평형대<select id="mapAreaFilter"><option value="all">전체</option><option value="59">59㎡대</option><option value="84">84㎡대</option></select></label><div class="map-view-toggle"><button type="button" data-map-view="map" class="active">지도</button><button type="button" data-map-view="list">목록</button></div></div>
+          <div id="kakaoMap" class="kakao-map" role="region" aria-label="아파트 실거래가 지도"><div class="map-placeholder"><span>⌖</span><strong>지도를 준비하고 있어요</strong><small>Kakao 지도 앱 키와 REST 키가 등록되면 단지 가격 핀이 표시됩니다.</small></div></div>
+          <div id="mapList" class="map-list hidden" aria-live="polite"></div>
+          <div id="mapSelectedCard" class="map-selected-card hidden">지도 마커를 선택하면 최근 거래가 표시됩니다.</div>
+          <div class="preview-internals" aria-hidden="true">
           <div class="preview-head">
             <div class="preview-copy"><h2 id="previewTitle">이번 주 대표 단지</h2><p id="previewLocation">랭킹에서 단지를 선택하세요.</p><strong id="previewPrice" class="preview-price">—</strong><span id="previewChange" class="preview-change">랭킹 집계 중</span></div>
             <div class="preview-actions"><button id="previewSave" class="preview-save" type="button" disabled>☆ 저장</button><button id="previewOpenDetails" class="preview-details" type="button" disabled>거래 자세히 보기 ↗</button></div>
@@ -90,7 +108,9 @@
           <section id="savedSection" class="saved-section hidden" aria-labelledby="savedTitle">
             <div class="saved-toolbar"><strong id="savedTitle">저장한 단지</strong><div class="saved-tabs" role="tablist" aria-label="저장한 단지"><button type="button" data-saved-tab="favorite" role="tab" aria-pressed="true">관심 단지 <span>0</span></button><button type="button" data-saved-tab="recent" role="tab" aria-pressed="false">최근 본 단지 <span>0</span></button></div></div>
             <div id="savedList" class="saved-list" role="tabpanel"></div>
+            <div id="savedBriefing"></div>
           </section>
+          </div>
         </section>
       </section>
 
@@ -163,5 +183,6 @@
     <footer><div class="footer-main"><div class="footer-brand"><span class="brand-icon small" aria-hidden="true"><svg viewBox="0 0 48 48"><path d="M7 4h8v40H7zM33 4h8v40h-8zM15 19h18v8H15z"/></svg></span><strong>호머치 <small>HOMUCH</small></strong></div><p>집값 얼마지? 호머치 (Home + How much)</p><a href="https://www.data.go.kr/data/15126469/openapi.do" target="_blank" rel="noreferrer">데이터 출처: 국토교통부 · 공공데이터포털 <span>↗</span></a></div><div class="disclaimer"><span>안내</span><p>표시 가격은 신고된 실거래가 집계이며 현재 매물 호가나 감정평가액이 아닙니다. 신고 정정 및 해제 반영 시점에 따라 자료가 달라질 수 있습니다. 개인정보 보호를 위해 층 정보만 제공되며, 동 정보는 소유권 이전등기가 완료된 거래에 한해 공개됩니다. 해제된 거래는 별도 표시하며 기본 차트 통계에서 제외합니다.</p></div><div class="footer-bottom"><span>자료 제공: 국토교통부 아파트 매매 실거래가</span><span>금액 단위: 만원 · 면적 단위: ㎡</span><a href="/privacy.html">개인정보처리방침</a></div></footer>
   </div>
   <script src="/app.js?v=search1" defer></script>
+  <script src="/map-dashboard.js?v=1" defer></script>
 </body>
 </html>

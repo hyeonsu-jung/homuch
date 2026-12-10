@@ -8,6 +8,8 @@ const PORT = Number(process.env.PORT || 3000);
 const KEY = process.env.MOLIT_SERVICE_KEY || '';
 const APT_INFO_KEY = process.env.KAPT_SERVICE_KEY || KEY;
 const RENT_KEY = process.env.RENT_SERVICE_KEY || KEY;
+const KAKAO_MAP_JS_KEY = process.env.KAKAO_MAP_JS_KEY || '';
+const KAKAO_REST_API_KEY = process.env.KAKAO_REST_API_KEY || '';
 const ENDPOINT = 'https://apis.data.go.kr/1613000/RTMSDataSvcAptTrade/getRTMSDataSvcAptTrade';
 const RENT_ENDPOINT = 'https://apis.data.go.kr/1613000/RTMSDataSvcAptRent/getRTMSDataSvcAptRent';
 const APT_LIST_ENDPOINT = 'https://apis.data.go.kr/1613000/AptListService4/getSigunguAptList4';
@@ -40,6 +42,7 @@ const SEO_CITY_SLUGS = {'서울특별시':'seoul','부산광역시':'busan','대
 const SEO_DISTRICT_SLUGS = {'종로구':'jongno','중구':'jung','용산구':'yongsan','성동구':'seongdong','광진구':'gwangjin','동대문구':'dongdaemun','중랑구':'jungnang','성북구':'seongbuk','강북구':'gangbuk','도봉구':'dobong','노원구':'nowon','은평구':'eunpyeong','서대문구':'seodaemun','마포구':'mapo','양천구':'yangcheon','강서구':'gangseo','구로구':'guro','금천구':'geumcheon','영등포구':'yeongdeungpo','동작구':'dongjak','관악구':'gwanak','서초구':'seocho','강남구':'gangnam','송파구':'songpa','강동구':'gangdong','성남시 분당구':'bundang','수원시 영통구':'yeongtong','부천시 원미구':'wonmi','해운대구':'haeundae','수영구':'suyeong'};
 
 function cacheTtl(key) {
+  if (key.startsWith('map:coordinates:v1:')) return 365*24*60*60_000;
   if (key.startsWith('transactions:') || key.startsWith('rents:')) {
     const prefix=key.startsWith('transactions:')?'transactions:':'rents:';
     const month = key.slice(prefix.length).split(':').at(-1);
@@ -457,13 +460,20 @@ function renderSeoHtml(req,region,complexSlug,allItems,selection={}){
   const top=target?target.items.filter(item=>!item.canceled).sort((a,b)=>b.date.localeCompare(a.date)).slice(0,10):[];
   const complexLinks=complexes.slice(0,15).map(item=>`<li><a href="${complexSeoPath(region,item)}">${htmlEscape(item.name)} 실거래가</a><span>${item.items.length}건 · 최근 ${htmlEscape(item.items.reduce((latest,row)=>row.date>latest?row.date:latest,''))}</span></li>`).join('');
   const tradeRows=top.map(item=>`<li><time datetime="${htmlEscape(item.date)}">${htmlEscape(item.date)}</time><strong>${formatAmount(item.amountManwon)}</strong><span>${item.area?`${item.area.toFixed(2)}㎡`:''} · ${htmlEscape(item.floor||'층 정보 없음')}층</span></li>`).join('');
-  const seoContent=target?`<section class="seo-copy"><p class="eyebrow">${htmlEscape(region.sido)} ${htmlEscape(region.sigungu)} · 최근 3개월</p><h2>${htmlEscape(target.name)} 아파트 실거래가</h2><p>${htmlEscape(desc)} 자료 기간: ${htmlEscape(months)}. 거래 신고 시점과 해제 여부에 따라 실제 현황과 다를 수 있습니다.</p><h3>최근 신고 거래</h3>${tradeRows?`<ul class="seo-trades">${tradeRows}</ul>`:'<p>선택한 기간에 공개된 거래가 없습니다.</p>'}<a class="seo-backlink" href="${regionSeoPath(region)}">${htmlEscape(region.sigungu)} 다른 단지 보기</a></section>`:`<section class="seo-copy"><p class="eyebrow">HOMUCH · ${htmlEscape(months)}</p><h2>${htmlEscape(region.sido)} ${htmlEscape(region.sigungu)} 아파트 실거래</h2><p>${htmlEscape(desc)} 최근 3개월에 신고된 거래와 거래 건수 기준 주요 단지를 제공합니다.</p><h3>거래 많은 단지</h3>${complexLinks?`<ul class="seo-complex-links">${complexLinks}</ul>`:'<p>아직 공개된 최근 거래 자료가 없습니다.</p>'}</section>`;
+  const validItems=allItems.filter(item=>!item.canceled&&Number.isFinite(item.amountManwon)),average=validItems.length?Math.round(validItems.reduce((sum,item)=>sum+item.amountManwon,0)/validItems.length):null,complexCount=new Set(validItems.map(item=>[item.apartment,item.dong,item.jibun].join('|'))).size;
+  const summary=`<div class="seo-summary"><div><strong>${validItems.length.toLocaleString('ko-KR')}</strong><span>최근 3개월 거래</span></div><div><strong>${complexCount.toLocaleString('ko-KR')}</strong><span>거래 단지</span></div><div><strong>${formatAmount(average)}</strong><span>평균 매매가</span></div></div>`;
+  const seoContent=target?`<section class="seo-copy"><p class="eyebrow">${htmlEscape(region.sido)} ${htmlEscape(region.sigungu)} · 최근 3개월</p><h2>${htmlEscape(target.name)} 아파트 실거래가</h2><p>${htmlEscape(desc)} 자료 기간: ${htmlEscape(months)}. 거래 신고 시점과 해제 여부에 따라 실제 현황과 다를 수 있습니다.</p>${summary}${renderSeoCuration(selection.curationSnapshot)}<h3>최근 신고 거래</h3>${tradeRows?`<ul class="seo-trades">${tradeRows}</ul>`:'<p>선택한 기간에 공개된 거래가 없습니다.</p>'}<a class="seo-backlink" href="${regionSeoPath(region)}">${htmlEscape(region.sigungu)} 다른 단지 보기</a></section>`:`<section class="seo-copy"><p class="eyebrow">HOMUCH · ${htmlEscape(months)}</p><h2>${htmlEscape(region.sido)} ${htmlEscape(region.sigungu)} 아파트 실거래</h2><p>${htmlEscape(desc)} 최근 3개월에 신고된 거래와 거래 건수 기준 주요 단지를 제공합니다.</p>${summary}${renderSeoCuration(selection.curationSnapshot)}<h3>거래 많은 단지</h3>${complexLinks?`<ul class="seo-complex-links">${complexLinks}</ul>`:'<p>아직 공개된 최근 거래 자료가 없습니다.</p>'}</section>`;
   const bootstrap=JSON.stringify({code:region.code,complexName:target?.name||selection.name||null,complexDong:target?.dong||selection.dong||null}).replace(/</g,'\\u003c');
   const template=fs.readFileSync(path.join(ROOT,'public','index.html'),'utf8');
   const meta=`<link rel="canonical" href="${base}${targetPath}"><meta name="robots" content="index,follow"><script id="seoBootstrap" type="application/json">${bootstrap}</script>`;
   return template.replace(/<title>[\s\S]*?<\/title>/,`<title>${htmlEscape(title)}</title>`).replace(/<meta name="description" content="[^"]*">/,`<meta name="description" content="${htmlEscape(desc)}">`).replace(/<meta property="og:title" content="[^"]*">/,`<meta property="og:title" content="${htmlEscape(title)}">`).replace(/<meta property="og:description" content="[^"]*">/,`<meta property="og:description" content="${htmlEscape(desc)}">`).replace(/<meta property="og:url" content="[^"]*">/,`<meta property="og:url" content="${base}${targetPath}">`).replace(/<meta name="twitter:title" content="[^"]*">/,`<meta name="twitter:title" content="${htmlEscape(title)}">`).replace(/<meta name="twitter:description" content="[^"]*">/,`<meta name="twitter:description" content="${htmlEscape(desc)}">`).replace('</head>',`${meta}</head>`).replace('<section id="seoLanding" class="seo-landing hidden"></section>',seoContent);
 }
 function formatAmount(value){if(value==null)return '—';const amount=Number(value);return amount>=10000?`${new Intl.NumberFormat('ko-KR',{maximumFractionDigits:1}).format(Math.round(amount/1000)/10)}억`:`${new Intl.NumberFormat('ko-KR').format(amount)}만원`;}
+function renderSeoCuration(snapshot){
+  const districts=snapshot?.curation?.regionHighlightsByRatio||[],popular=snapshot?.curation?.popular84?.['20down']||[];
+  if(!districts.length&&!popular.length)return '';
+  return `<section class="seo-curation"><h3>최근 아파트 흐름</h3>${districts.length?`<p>신고가 집중 지역: ${districts.slice(0,3).map(item=>`${htmlEscape(item.sigungu)} ${Math.round(item.ratio*100)}%`).join(' · ')}</p>`:''}${popular.length?`<p>84㎡ 인기 단지: ${popular.slice(0,3).map(item=>`${htmlEscape(item.name)} (${item.count}건)`).join(' · ')}</p>`:''}</section>`;
+}
 async function getSeoPage(req,res,url){
   const sidoSlug=url.searchParams.get('sido')||'',sigunguSlug=url.searchParams.get('sigungu')||'',complexSlug=url.searchParams.get('complexSlug')||'',complexName=url.searchParams.get('complex')||'',complexDong=url.searchParams.get('dong')||'';
   const region=REGIONS.find(item=>seoSlug(item.sido,'city')===sidoSlug&&seoSlug(item.sigungu,'district')===sigunguSlug);
@@ -478,7 +488,8 @@ async function getSeoPage(req,res,url){
     // as its own page without interpreting its name as a slug.
     const selected=complexName?items.find(item=>normalizeComplexSearch(item.apartment)===normalizeComplexSearch(complexName)&&(!complexDong||item.dong===complexDong)):null;
     const selectedSlug=selected?complexSeoPath(region,{name:selected.apartment,dong:selected.dong,jibun:selected.jibun}).split('/').at(-1):'';
-    const body=renderSeoHtml(req,region,complexSlug||selectedSlug,items,{name:complexName,dong:complexDong});
+    const curationSnapshot=await getCache('rankings:weekly:v4')||await getCache('rankings:weekly:v3')||await getStaleCache('rankings:weekly:v3');
+    const body=renderSeoHtml(req,region,complexSlug||selectedSlug,items,{name:complexName,dong:complexDong,curationSnapshot});
     res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'public, s-maxage=3600, stale-while-revalidate=86400'});res.end(body);
   }catch(error){json(res,error.name==='TimeoutError'?504:502,{error:error.message||'페이지 자료를 불러오지 못했습니다.'});}
 }
@@ -517,6 +528,36 @@ async function buildWeeklyRankings(){
   for(const key of Object.keys(rankings)){
     const seen=new Set();rankings[key]=rankings[key].filter(item=>{const id=[item.code,item.name,item.dong,item.jibun,item.area].join('|');if(seen.has(id))return false;seen.add(id);return true;}).slice(0,10);
   }
+  const monthSince=recentMonthRange(3).map(month=>`${month.slice(0,4)}-${month.slice(4)}`);
+  const lastMonthSince=new Date(Date.now()-30*86400_000).toISOString().slice(0,10);
+  const districtStats=new Map(),popularGroups=new Map();
+  for(const {region,items} of datasets){
+    const districtKey=[region.sido,region.sigungu].join('|');
+    const groups=new Map();
+    for(const item of items){
+      const areaKey=[item.apartment,item.dong,item.jibun,Math.round(item.area/3)*3].join('|');
+      if(!groups.has(areaKey))groups.set(areaKey,[]);groups.get(areaKey).push(item);
+    }
+    for(const rows of groups.values()){
+      const recent=rows.filter(item=>item.date>=lastMonthSince);if(!recent.length)continue;
+      if(!districtStats.has(districtKey))districtStats.set(districtKey,{sido:region.sido,sigungu:region.sigungu,region:region.code,total:0,high:0});
+      const district=districtStats.get(districtKey),peak=Math.max(...rows.map(item=>item.amountManwon));
+      district.total+=recent.length;district.high+=recent.filter(item=>item.amountManwon>=peak).length;
+    }
+    const recentItems=items.filter(item=>monthSince.includes(item.date.slice(0,7))&&item.area>=80&&item.area<90);
+    for(const item of recentItems){
+      const bands=item.amountManwon>=300000?['30up']:item.amountManwon<=50000?['5down','10down','15down','20down']:item.amountManwon<=100000?['10down','15down','20down']:item.amountManwon<=150000?['15down','20down']:item.amountManwon<=200000?['20down']:[];
+      for(const band of bands){
+        const key=[band,region.sido,region.code,item.apartment,item.dong,item.jibun].join('|');
+        if(!popularGroups.has(key))popularGroups.set(key,{band,sido:region.sido,sigungu:region.sigungu,code:region.code,name:item.apartment,dong:item.dong,jibun:item.jibun,count:0,date:item.date,amountManwon:item.amountManwon,area:item.area});
+        const entry=popularGroups.get(key);entry.count++;if(item.date>entry.date){entry.date=item.date;entry.amountManwon=item.amountManwon;entry.area=item.area;}
+      }
+    }
+  }
+  const regionHighlights=[...districtStats.values()].filter(item=>item.total).map(item=>({...item,ratio:item.high/item.total}));
+  const popular84={};
+  for(const band of ['30up','20down','15down','10down','5down'])popular84[band]=[...popularGroups.values()].filter(item=>item.band===band).sort((a,b)=>b.count-a.count||b.date.localeCompare(a.date)).slice(0,10);
+  const curation={regionHighlightsByRatio:[...regionHighlights].sort((a,b)=>b.ratio-a.ratio).slice(0,10),regionHighlightsByCount:[...regionHighlights].sort((a,b)=>b.high-a.high).slice(0,10),popular84,generatedAt:new Date().toISOString()};
   const directory=new Map(),searchMonths=new Set(recentMonthRange(3).map(month=>`${month.slice(0,4)}-${month.slice(4)}`));
   for(const {region,items} of datasets)for(const item of items){
     if(!item.apartment||!searchMonths.has(item.date.slice(0,7)))continue;
@@ -524,7 +565,7 @@ async function buildWeeklyRankings(){
     if(!previous||item.date>previous.date)directory.set(key,{code:region.code,name:item.apartment,dong:item.dong,jibun:item.jibun,sido:region.sido,sigungu:region.sigungu,date:item.date,url:complexSeoPath(region,{name:item.apartment,dong:item.dong,jibun:item.jibun})});
   }
   const complexSearch=[...directory.values()];
-  return {ready:true,generatedAt:new Date().toISOString(),periodDays:7,basisMonths:6,regionScope:regions.map(region=>({code:region.code,sido:region.sido,sigungu:region.sigungu})),rankings,complexSearch};
+  return {ready:true,generatedAt:new Date().toISOString(),periodDays:7,basisMonths:6,regionScope:regions.map(region=>({code:region.code,sido:region.sido,sigungu:region.sigungu})),rankings,complexSearch,curation};
 }
 async function searchComplexDirectory(res,url){
   const query=normalizeComplexSearch(url.searchParams.get('q'));
@@ -593,25 +634,63 @@ async function refreshNationalComplexDirectory(){
   return nationalComplexRefresh;
 }
 async function getRankings(res){
-  let snapshot=await getCache('rankings:weekly:v3');
+  let snapshot=await getCache('rankings:weekly:v4');
   if(!snapshot){
-    snapshot=await getStaleCache('rankings:weekly:v3');
+    snapshot=await getStaleCache('rankings:weekly:v4');
     if(!snapshot)snapshot=await getCache('rankings:weekly:v2')||await getStaleCache('rankings:weekly:v2');
-    if(snapshot)await setCache('rankings:weekly:v3',snapshot);
+    if(!snapshot)snapshot=await getCache('rankings:weekly:v3')||await getStaleCache('rankings:weekly:v3');
+    if(snapshot?.curation)await setCache('rankings:weekly:v4',snapshot);
   }
   if(!snapshot){
     const canRefresh=Boolean(process.env.RAILWAY_SERVICE_ID)&&Date.now()>=weeklyRankingRetryAt;
     if(canRefresh)refreshWeeklyRankings().catch(error=>console.error('Weekly ranking refresh failed:',error.message));
     return json(res,200,{ready:false,updating:Boolean(weeklyRankingRefresh)||canRefresh,message:weeklyRankingError||(process.env.RAILWAY_SERVICE_ID?'이번 주 아파트 흐름을 처음 집계하고 있습니다. 잠시 후 자동으로 표시됩니다.':'주간 집계를 준비 중입니다. 정기 집계가 완료되면 여기에 표시됩니다.')});
   }
+  if(!snapshot.curation&&process.env.RAILWAY_SERVICE_ID&&Date.now()>=weeklyRankingRetryAt)refreshWeeklyRankings().catch(error=>console.error('Curation ranking refresh failed:',error.message));
   const age=Date.now()-Date.parse(snapshot.generatedAt),stale=!Number.isFinite(age)||age>=23*60*60_000;
   const canRefresh=stale&&Boolean(process.env.RAILWAY_SERVICE_ID)&&Date.now()>=weeklyRankingRetryAt;
   if(canRefresh)refreshWeeklyRankings().catch(error=>console.error('Stale weekly ranking refresh failed:',error.message));
-  return json(res,200,{...snapshot,stale,updating:Boolean(weeklyRankingRefresh)||canRefresh,refreshMessage:weeklyRankingError||undefined},'no-store');
+  return json(res,200,{...snapshot,stale,updating:Boolean(weeklyRankingRefresh)||canRefresh||!snapshot.curation,refreshMessage:weeklyRankingError||undefined},'no-store');
+}
+function mapCandidates(snapshot,{code='',area='all',band='20down'}={}){
+  const rows=[...(snapshot.rankings?.high||[]),...(snapshot.rankings?.low||[]),...(snapshot.rankings?.volume||[]),...(snapshot.rankings?.drop||[]),...(snapshot.curation?.popular84?.[band]||[])];
+  const seen=new Set();
+  return rows.filter(item=>{
+    if(code&&item.code!==code)return false;
+    if(!code&&!['서울특별시','경기도','인천광역시'].includes(item.sido))return false;
+    if(area==='59'&&(item.area<55||item.area>=65))return false;
+    if(area==='84'&&(item.area<80||item.area>=90))return false;
+    const id=[item.code,item.name,item.dong,item.jibun].join('|');if(seen.has(id))return false;seen.add(id);return true;
+  }).sort((a,b)=>(Number(b.count)||0)-(Number(a.count)||0)).slice(0,24);
+}
+async function geocodeComplex(item){
+  const key=`map:coordinates:v1:${[item.code,item.name,item.dong,item.jibun].join('|')}`;
+  const cached=await getCache(key);if(cached)return cached;
+  if(!KAKAO_REST_API_KEY)return null;
+  const region=REGIONS.find(row=>row.code===item.code),query=[region?.sido,region?.sigungu,item.dong,item.name].filter(Boolean).join(' ');
+  try{
+    const endpoint=new URL('https://dapi.kakao.com/v2/local/search/keyword.json');endpoint.searchParams.set('query',query);endpoint.searchParams.set('size','1');
+    const response=await fetch(endpoint,{headers:{Authorization:`KakaoAK ${KAKAO_REST_API_KEY}`},signal:AbortSignal.timeout(6000)});
+    if(!response.ok){console.warn('Kakao geocoding failed:',response.status,item.name);return null;}
+    const data=await response.json(),place=data.documents?.[0];if(!place)return null;
+    const point={lat:Number(place.y),lng:Number(place.x)};if(!Number.isFinite(point.lat)||!Number.isFinite(point.lng))return null;
+    await setCache(key,point);return point;
+  }catch(error){console.warn('Kakao geocoding failed:',item.name,error.message);return null;}
+}
+async function getMapConfig(res){return json(res,200,{mapKey:KAKAO_MAP_JS_KEY,enabled:Boolean(KAKAO_MAP_JS_KEY),geocodingEnabled:Boolean(KAKAO_REST_API_KEY)});}
+async function getMapPoints(res,url){
+  const snapshot=await getCache('rankings:weekly:v4')||await getStaleCache('rankings:weekly:v4')||await getCache('rankings:weekly:v3')||await getStaleCache('rankings:weekly:v3');
+  if(!snapshot)return json(res,200,{ready:false,points:[],message:'지도 자료를 준비하고 있습니다.'});
+  const candidates=mapCandidates(snapshot,{code:url.searchParams.get('code')||'',area:url.searchParams.get('area')||'all',band:url.searchParams.get('band')||'20down'});
+  const points=[];
+  for(let i=0;i<candidates.length;i+=4){
+    const batch=await Promise.all(candidates.slice(i,i+4).map(async item=>{const coordinate=await geocodeComplex(item);return coordinate?{...item,...coordinate}:null;}));points.push(...batch.filter(Boolean));
+  }
+  return json(res,200,{ready:true,points,configured:Boolean(KAKAO_MAP_JS_KEY),geocodingConfigured:Boolean(KAKAO_REST_API_KEY),generatedAt:snapshot.generatedAt},'public, s-maxage=3600, stale-while-revalidate=21600');
 }
 function refreshWeeklyRankings(){
   if(weeklyRankingRefresh)return weeklyRankingRefresh;
-  weeklyRankingRefresh=(async()=>{try{console.log('Weekly ranking refresh started.');const snapshot=await buildWeeklyRankings(),{complexSearch,...rankingSnapshot}=snapshot;await setCache('complex-search:recent:v1',complexSearch);await setCache('rankings:weekly:v3',rankingSnapshot);weeklyRankingError='';weeklyRankingRetryAt=0;if(APT_INFO_KEY)refreshNationalComplexDirectory().catch(()=>{});console.log('Weekly ranking refresh completed:',snapshot.generatedAt);return rankingSnapshot;}catch(error){weeklyRankingError='주간 자료를 갱신하지 못했습니다. 인증키와 API 일일 호출 한도를 확인해 주세요.';weeklyRankingRetryAt=Date.now()+15*60_000;throw error;}})().finally(()=>{weeklyRankingRefresh=null;});
+  weeklyRankingRefresh=(async()=>{try{console.log('Weekly ranking refresh started.');const snapshot=await buildWeeklyRankings(),{complexSearch,...rankingSnapshot}=snapshot;await setCache('complex-search:recent:v1',complexSearch);await setCache('rankings:weekly:v4',rankingSnapshot);weeklyRankingError='';weeklyRankingRetryAt=0;if(APT_INFO_KEY)refreshNationalComplexDirectory().catch(()=>{});console.log('Weekly ranking refresh completed:',snapshot.generatedAt);return rankingSnapshot;}catch(error){weeklyRankingError='주간 자료를 갱신하지 못했습니다. 인증키와 API 일일 호출 한도를 확인해 주세요.';weeklyRankingRetryAt=Date.now()+15*60_000;throw error;}})().finally(()=>{weeklyRankingRefresh=null;});
   return weeklyRankingRefresh;
 }
 async function updateRankings(req,res){
@@ -628,9 +707,12 @@ function formatSitemap(){
 function json(res,status,body,cacheControl='no-store') { res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':cacheControl}); res.end(JSON.stringify(body)); }
 async function handleRequest(req,res) {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+  if(req.method==='GET'&&url.pathname==='/')return serveHome(res);
   if(req.method==='GET'&&url.pathname==='/health')return json(res,200,{status:'ok'});
   if(req.method==='GET'&&url.pathname==='/api/seo')return getSeoPage(req,res,url);
   if(req.method==='GET'&&url.pathname==='/api/complex-search')return searchComplexDirectory(res,url);
+  if(req.method==='GET'&&url.pathname==='/api/map-config')return getMapConfig(res);
+  if(req.method==='GET'&&url.pathname==='/api/map-points')return getMapPoints(res,url);
   if(req.method==='GET'){
     const segments=url.pathname.split('/').filter(Boolean).map(segment=>{try{return decodeURIComponent(segment);}catch{return segment;}});
     const seoUrl=new URL('/api/seo',url.origin);
@@ -689,6 +771,23 @@ async function handleRequest(req,res) {
 function sendFile(res,file) {
   fs.readFile(file,(err,body)=>{if(err){res.writeHead(404);return res.end('Not found');}const extension=path.extname(file);const headers={'Content-Type':MIME[extension]||'application/octet-stream'};if(['.js','.html','.css'].includes(extension))headers['Cache-Control']='no-store';res.writeHead(200,headers);res.end(body);});
 }
+function renderHomeDocument(snapshot){
+  let html=fs.readFileSync(path.join(ROOT,'public','index.html'),'utf8');
+  if(!snapshot?.ready)return html;
+  const high=snapshot.rankings?.high||[];
+  const rankingMarkup=high.length?high.slice(0,10).map((item,index)=>`<button class="ranking-item ${index===0?'is-selected':''}" type="button" data-ranking-complex data-ranking-key="${htmlEscape([item.code,item.name,item.dong,item.jibun,item.area||''].join('|'))}"><span class="ranking-number">${String(index+1).padStart(2,'0')}</span><span class="ranking-main"><strong>${htmlEscape(item.name)}</strong><small>${htmlEscape([item.sido,item.sigungu,item.dong].filter(Boolean).join(' '))}</small></span><span class="ranking-value">${htmlEscape(item.value||formatAmount(item.amountManwon))}</span></button>`).join(''):'<p class="ranking-empty">이번 주 신고가 자료가 없습니다.</p>';
+  const renderDistricts=(rows,kind)=>rows?.length?rows.slice(0,5).map((item,index)=>`<li><span class="curation-rank">${index+1}</span><span><strong>${htmlEscape(item.sigungu)}</strong><small>${htmlEscape(item.sido)} · 신고가 ${item.high}/${item.total}건</small></span><b>${kind==='ratio'?`${(item.ratio*100).toFixed(1)}%`:`${item.high}건`}</b></li>`).join(''):'<li class="curation-placeholder">최근 신고가 자료가 없습니다.</li>';
+  const renderPopular=rows=>rows?.length?rows.slice(0,5).map((item,index)=>`<li><span class="curation-rank">${index+1}</span><span><strong>${htmlEscape(item.name)}</strong><small>${htmlEscape([item.sido,item.sigungu,item.dong].filter(Boolean).join(' '))}</small></span><b>${item.count}건</b></li>`).join(''):'<li class="curation-placeholder">해당 가격대 거래 자료가 없습니다.</li>';
+  const cur=snapshot.curation||{};
+  html=html.replace(/<div id="rankingList" class="ranking-list" aria-live="polite">[\s\S]*?<\/div><\/div>/,`<div id="rankingList" class="ranking-list" aria-live="polite">${rankingMarkup}</div>`)
+    .replace(/(<ol id="highDistrictList" class="curation-list">)[\s\S]*?(<\/ol>)/,`$1${renderDistricts(cur.regionHighlightsByRatio,'ratio')}$2`)
+    .replace(/(<ol id="popularList" class="curation-list">)[\s\S]*?(<\/ol>)/,`$1${renderPopular(cur.popular84?.['20down'])}$2`);
+  return html;
+}
+async function serveHome(res){
+  const snapshot=await getCache('rankings:weekly:v4')||await getStaleCache('rankings:weekly:v4')||await getCache('rankings:weekly:v3')||await getStaleCache('rankings:weekly:v3');
+  const body=renderHomeDocument(snapshot);res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'public, s-maxage=300, stale-while-revalidate=3600'});res.end(body);
+}
 function msUntilKoreaMidnight(){
   const now=new Date(),next=new Date(now);next.setUTCHours(15,0,0,0);if(next<=now)next.setUTCDate(next.getUTCDate()+1);return next-now;
 }
@@ -696,7 +795,7 @@ function scheduleRailwayRankings(){
   if(!process.env.RAILWAY_SERVICE_ID){console.warn('Weekly ranking scheduler not started: RAILWAY_SERVICE_ID is missing.');return;}
   console.log('Weekly ranking scheduler enabled; refreshing at Korea midnight.');
   const schedule=()=>setTimeout(()=>refreshWeeklyRankings().catch(error=>console.error('Scheduled weekly ranking refresh failed:',error.message)).finally(schedule),msUntilKoreaMidnight());
-  getCache('rankings:weekly:v3').then(snapshot=>snapshot?null:refreshWeeklyRankings()).catch(error=>console.error('Initial weekly ranking refresh failed:',error.message)).finally(schedule);
+  getCache('rankings:weekly:v4').then(snapshot=>snapshot?null:refreshWeeklyRankings()).catch(error=>console.error('Initial weekly ranking refresh failed:',error.message)).finally(schedule);
 }
 if(require.main===module)http.createServer(handleRequest).listen(PORT,'0.0.0.0',()=>{console.log(`아파트 실거래 조회 서비스가 0.0.0.0:${PORT}에서 실행 중입니다.`);scheduleRailwayRankings();});
 module.exports=handleRequest;
