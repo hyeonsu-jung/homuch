@@ -96,7 +96,7 @@ async function init() {
   $('#mobileSearch').addEventListener('click', () => { $('#searchPanel').scrollIntoView({behavior:'smooth'}); $('#sido').focus({preventScroll:true}); });
   await loadSeoLanding();
 }
-function normalizeComplexQuery(value){return String(value||'').toLocaleLowerCase('ko').replace(/[\s\u200b]+/g,'');}
+function normalizeComplexQuery(value){return String(value||'').normalize('NFKC').toLocaleLowerCase('ko').replace(/[\s\p{P}\p{S}\p{Cf}]/gu,'');}
 function handleComplexLookupInput(){
   clearTimeout(state.complexLookupTimer);
   const query=$('#complexLookup').value.trim(),sequence=++state.complexLookupSequence;

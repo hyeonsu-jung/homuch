@@ -331,7 +331,7 @@ async function requestRentMonth(code,month) {
   });
 }
 function normalizedName(value) {
-  return String(value || '').normalize('NFKC').replace(/[\s()[\]{}·.,\-_]/g,'').toLocaleLowerCase('ko');
+  return normalizeComplexSearch(value);
 }
 async function requestAptXml(endpoint, params) {
   const url = new URL(endpoint);
@@ -478,7 +478,7 @@ async function getSeoPage(req,res,url){
   }catch(error){json(res,error.name==='TimeoutError'?504:502,{error:error.message||'페이지 자료를 불러오지 못했습니다.'});}
 }
 const RANKING_REGION_CODES=['11170','11200','11440','11650','11680','11710','26350','28185','30200','41135','41290'];
-function normalizeComplexSearch(value){return String(value||'').toLocaleLowerCase('ko').replace(/[\s\p{P}\p{S}]/gu,'');}
+function normalizeComplexSearch(value){return String(value||'').normalize('NFKC').toLocaleLowerCase('ko').replace(/[\s\p{P}\p{S}\p{Cf}]/gu,'');}
 async function buildWeeklyRankings(){
   const regions=REGIONS.filter(region=>RANKING_REGION_CODES.includes(region.code)),months=recentMonthRange(6),since=new Date(Date.now()-7*86400_000).toISOString().slice(0,10);
   const datasets=await Promise.all(regions.map(async region=>{
@@ -524,8 +524,9 @@ async function buildWeeklyRankings(){
 async function searchComplexDirectory(res,url){
   const query=normalizeComplexSearch(url.searchParams.get('q'));
   if(!query||query.length>40)return json(res,400,{error:'검색어를 1~40자 사이로 입력해 주세요.'});
-  const [recentIndex,nationalIndex]=await Promise.all([getCache('complex-search:recent:v1'),getCache('complex-search:national:v1')]);
-  if(!recentIndex&&!nationalIndex){
+  const [recentIndex,nationalIndex]=await Promise.all([getCache('complex-search:recent:v1'),getCache('complex-search:national:v2')]);
+  const previousNationalIndex=nationalIndex?null:await getCache('complex-search:national:v1');
+  if(!recentIndex&&!nationalIndex&&!previousNationalIndex){
     const canRefresh=Boolean(KEY)&&Date.now()>=weeklyRankingRetryAt;
     if(canRefresh)refreshWeeklyRankings().catch(error=>console.error('Complex search index refresh failed:',error.message));
     if(APT_INFO_KEY&&!nationalComplexError&&Date.now()>=nationalComplexRetryAt)refreshNationalComplexDirectory().catch(()=>{});
@@ -533,23 +534,22 @@ async function searchComplexDirectory(res,url){
   }
   if(!nationalIndex&&APT_INFO_KEY&&Date.now()>=nationalComplexRetryAt){nationalComplexError='';refreshNationalComplexDirectory().catch(()=>{});}
   const directory=new Map();
-  for(const item of nationalIndex||[])directory.set([item.code,normalizedName(item.name),normalizedName(item.dong)].join('|'),item);
+  for(const item of nationalIndex||previousNationalIndex||[])directory.set([item.code,normalizedName(item.name),normalizedName(item.dong)].join('|'),item);
   for(const item of recentIndex||[]){const key=[item.code,normalizedName(item.name),normalizedName(item.dong)].join('|'),existing=directory.get(key);directory.set(key,existing?{...existing,url:item.url}:item);}
   const index=[...directory.values()];
-  const matches=index.filter(item=>normalizeComplexSearch(item.name).includes(query)).sort((a,b)=>{
-    const exactA=normalizeComplexSearch(a.name)===query?0:1,exactB=normalizeComplexSearch(b.name)===query?0:1;
-    if(exactA!==exactB)return exactA-exactB;
-    const startsA=normalizeComplexSearch(a.name).startsWith(query)?0:1,startsB=normalizeComplexSearch(b.name).startsWith(query)?0:1;
-    return startsA-startsB||b.date.localeCompare(a.date)||a.name.localeCompare(b.name,'ko');
-  }).slice(0,12);
-  return json(res,200,{ready:true,updating:!nationalIndex&&Boolean(APT_INFO_KEY)&&!nationalComplexError,results:matches,message:nationalComplexError||undefined},'public, s-maxage=30, stale-while-revalidate=60');
+  const matchRank=item=>{
+    const name=normalizeComplexSearch(item.name),location=normalizeComplexSearch(`${item.sido||''}${item.sigungu||''}${item.dong||''}`);
+    if(name===query)return 0;if(name.startsWith(query))return 1;if(name.includes(query))return 2;if(location.includes(query))return 3;return Infinity;
+  };
+  const matches=index.filter(item=>Number.isFinite(matchRank(item))).sort((a,b)=>matchRank(a)-matchRank(b)||b.date.localeCompare(a.date)||a.name.localeCompare(b.name,'ko'));
+  return json(res,200,{ready:true,updating:!nationalIndex&&Boolean(APT_INFO_KEY)&&!nationalComplexError,results:matches.slice(0,12),message:nationalComplexError||undefined},'public, s-maxage=30, stale-while-revalidate=60');
 }
 async function refreshNationalComplexDirectory(){
   if(!APT_INFO_KEY)return null;
   if(nationalComplexRefresh)return nationalComplexRefresh;
   nationalComplexRefresh=(async()=>{
     try{
-      const cached=await getCache('complex-search:national:v1');if(cached)return cached;
+      const cached=await getCache('complex-search:national:v2');if(cached)return cached;
       console.log('Nationwide apartment search index refresh started.');
       const batches=[];
       for(let offset=0;offset<REGIONS.length;offset+=UPSTREAM_CONCURRENCY){
@@ -565,7 +565,7 @@ async function refreshNationalComplexDirectory(){
       }
       const directory=new Map();
       for(const item of batches.flat())directory.set([item.code,normalizedName(item.name),normalizedName(item.dong)].join('|'),item);
-      const index=[...directory.values()];if(!index.length)throw new Error('공동주택 단지 목록에 검색할 단지가 없습니다.');await setCache('complex-search:national:v1',index);nationalComplexError='';nationalComplexRetryAt=0;
+      const index=[...directory.values()];if(!index.length)throw new Error('공동주택 단지 목록에 검색할 단지가 없습니다.');await setCache('complex-search:national:v2',index);nationalComplexError='';nationalComplexRetryAt=0;
       console.log('Nationwide apartment search index refresh completed:',index.length,'complexes.');return index;
     }catch(error){nationalComplexError='전국 단지 검색 자료를 준비하지 못했습니다. 지역 조회로 찾거나 잠시 후 다시 시도해 주세요.';nationalComplexRetryAt=Date.now()+15*60_000;console.error('Nationwide apartment search index refresh failed:',error.message);throw error;}
   })().finally(()=>{nationalComplexRefresh=null;});
