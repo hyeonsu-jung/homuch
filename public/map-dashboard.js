@@ -4,6 +4,7 @@
   const area = () => $('#mapAreaFilter')?.value || 'all';
   const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const money = value => Number(value) >= 10000 ? `${(Number(value)/10000).toFixed(1).replace(/\.0$/,'')}억` : `${Number(value||0).toLocaleString('ko-KR')}만원`;
+  const setMapStatus = value => { const node=$('#mapStatus');if(node)node.textContent=value; };
 
   function setMapMessage(title, detail) {
     if(map){let hint=$('#mapInlineMessage');if(!hint){hint=document.createElement('div');hint.id='mapInlineMessage';hint.className='map-inline-message';$('#kakaoMap').append(hint);}hint.innerHTML=`<strong>${escape(title)}</strong><small>${escape(detail)}</small>`;return;}
@@ -21,7 +22,7 @@
   }
   function initMap() {
     map = new kakao.maps.Map($('#kakaoMap'), { center: new kakao.maps.LatLng(37.5665,126.978), level: 8 });
-    $('#mapStatus').textContent = '대표 단지의 최근 실거래가를 표시합니다.';
+    setMapStatus('대표 단지의 최근 실거래가를 표시합니다.');
   }
   async function start() {
     $('#mapSidebarSearch')?.append($('#complexLookupBox'));
@@ -53,7 +54,7 @@
       const response = await fetch('/api/map-config',{headers:{Accept:'application/json'}}), config = await response.json();
       if (!config.enabled) { setMapMessage('지도를 표시하려면 Kakao 앱 키를 등록해 주세요.','Railway 변수 KAKAO_MAP_JS_KEY에 JavaScript 키를 추가하고 homuch.com 도메인을 Kakao 앱에 등록하세요.'); return; }
       await loadSdk(config.mapKey); initMap();
-      if (!config.geocodingEnabled) $('#mapStatus').textContent='Kakao REST 키가 등록되면 단지 좌표를 캐시해 가격 핀을 표시합니다.';
+      if (!config.geocodingEnabled) setMapStatus('Kakao REST 키가 등록되면 단지 좌표를 캐시해 가격 핀을 표시합니다.');
       refreshHomuchMapPoints();
     } catch (error) { setMapMessage('Kakao 지도를 불러오지 못했습니다.',error.message); }
   }
@@ -84,17 +85,17 @@
     });
     if(points.length)map.setBounds(bounds);
     else if(!state.rankings?.ready)setMapMessage('주요 단지 가격을 불러오고 있어요.','집계된 이전 스냅샷이 준비되면 지도 핀이 나타납니다.');
-    else if(!$('#mapStatus').textContent.includes('REST 키'))setMapMessage('표시할 단지 좌표가 없습니다.','Kakao REST 키와 지역별 거래 자료를 확인해 주세요.');
+    else if(!($('#mapStatus')?.textContent||'').includes('REST 키'))setMapMessage('표시할 단지 좌표가 없습니다.','Kakao REST 키와 지역별 거래 자료를 확인해 주세요.');
   }
   async function refreshHomuchMapPoints() {
     if(!map)return;
     const id=++requestId,code=$('#sigungu')?.value||'',params=new URLSearchParams({area:area(),band:selectedBand});if(code)params.set('code',code);
-    $('#mapStatus').textContent='단지 좌표를 확인하고 있습니다.';
+    setMapStatus('단지 좌표를 확인하고 있습니다.');
     try{const response=await fetch(`/api/map-points?${params}`,{headers:{Accept:'application/json'}}),data=await response.json();if(id!==requestId)return;
       if(!data.configured){setMapMessage('Kakao JavaScript 키가 필요합니다.','Railway 변수 KAKAO_MAP_JS_KEY 및 homuch.com 등록을 확인하세요.');return;}
       if(!data.geocodingConfigured){setMapMessage('지도는 준비됐지만 Kakao REST 키가 필요합니다.','Railway 변수 KAKAO_REST_API_KEY를 등록하면 조회 좌표를 Supabase 캐시에 저장합니다.');return;}
-      drawPoints(data.points||[]);$('#mapStatus').textContent=data.points?.length?`${data.points.length}개 단지 · 좌표 캐시 재사용`:'표시 가능한 핀 없음';
-    }catch{if(id===requestId)$('#mapStatus').textContent='단지 좌표 조회에 실패했습니다.';}
+      drawPoints(data.points||[]);setMapStatus(data.points?.length?`${data.points.length}개 단지 · 좌표 캐시 재사용`:'표시 가능한 핀 없음');
+    }catch{if(id===requestId)setMapStatus('단지 좌표 조회에 실패했습니다.');}
   }
   function openPoint(item) {
     if(!item)return;
