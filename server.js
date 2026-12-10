@@ -48,10 +48,12 @@ function cacheTtl(key) {
     const currentMonth = `${parts.year}${parts.month}`;
     const last = new Date(now.getFullYear(),now.getMonth()-1,1);
     const lastMonth = `${last.getFullYear()}${String(last.getMonth()+1).padStart(2,'0')}`;
-    return month === currentMonth || month === lastMonth ? 60*60_000 : 7*24*60*60_000;
+    // Current and previous month reports change infrequently; avoid a new MOLIT call every hour.
+    return month === currentMonth || month === lastMonth ? 6*60*60_000 : 7*24*60*60_000;
   }
   if (key.startsWith('apt-list:')) return 7*24*60*60_000;
   if (key.startsWith('apt-basis:')) return 7*24*60*60_000;
+  if (key.startsWith('rankings:weekly:')) return 30*24*60*60_000;
   return 24*60*60_000;
 }
 function romanizeHangul(value){
@@ -89,6 +91,19 @@ async function getCache(key) {
         if(row){const at=Date.parse(row.cached_at)||0;if(Date.now()-at<cacheTtl(key)){cache.set(key,{at,value:row.payload});return row.payload;}}
       }
     } catch(error){console.warn(`Supabase cache read failed (${key}): ${error.message}`);}
+  }
+  return undefined;
+}
+async function getStaleCache(key) {
+  const local=cache.get(key);
+  if(local)return local.value;
+  if(SUPABASE_URL&&SUPABASE_KEY){
+    try{
+      const url=new URL(`/rest/v1/${CACHE_TABLE}`,SUPABASE_URL);
+      url.searchParams.set('select','payload,cached_at');url.searchParams.set('cache_key',`eq.${key}`);url.searchParams.set('limit','1');
+      const response=await fetch(url,{headers:supabaseHeaders(),signal:AbortSignal.timeout(5000)});
+      if(response.ok){const [row]=await response.json();if(row){const at=Date.parse(row.cached_at)||0;cache.set(key,{at,value:row.payload});return row.payload;}}
+    }catch(error){console.warn(`Supabase stale cache read failed (${key}): ${error.message}`);}
   }
   return undefined;
 }
@@ -557,7 +572,12 @@ async function refreshNationalComplexDirectory(){
   return nationalComplexRefresh;
 }
 async function getRankings(res){
-  const snapshot=await getCache('rankings:weekly:v3');
+  let snapshot=await getCache('rankings:weekly:v3');
+  if(!snapshot){
+    snapshot=await getStaleCache('rankings:weekly:v3');
+    if(!snapshot)snapshot=await getCache('rankings:weekly:v2')||await getStaleCache('rankings:weekly:v2');
+    if(snapshot)await setCache('rankings:weekly:v3',snapshot);
+  }
   if(!snapshot){
     const canRefresh=Boolean(process.env.RAILWAY_SERVICE_ID)&&Date.now()>=weeklyRankingRetryAt;
     if(canRefresh)refreshWeeklyRankings().catch(error=>console.error('Weekly ranking refresh failed:',error.message));
@@ -566,7 +586,7 @@ async function getRankings(res){
   const age=Date.now()-Date.parse(snapshot.generatedAt),stale=!Number.isFinite(age)||age>=23*60*60_000;
   const canRefresh=stale&&Boolean(process.env.RAILWAY_SERVICE_ID)&&Date.now()>=weeklyRankingRetryAt;
   if(canRefresh)refreshWeeklyRankings().catch(error=>console.error('Stale weekly ranking refresh failed:',error.message));
-  return json(res,200,{...snapshot,updating:Boolean(weeklyRankingRefresh)||canRefresh,refreshMessage:weeklyRankingError||undefined},'no-store');
+  return json(res,200,{...snapshot,stale,updating:Boolean(weeklyRankingRefresh)||canRefresh,refreshMessage:weeklyRankingError||undefined},'no-store');
 }
 function refreshWeeklyRankings(){
   if(weeklyRankingRefresh)return weeklyRankingRefresh;
@@ -576,6 +596,7 @@ function refreshWeeklyRankings(){
 async function updateRankings(req,res){
   const secret=process.env.CRON_SECRET;
   if(!secret||req.headers.authorization!==`Bearer ${secret}`)return json(res,401,{error:'Unauthorized'});
+  console.log('Weekly ranking cron accepted.');
   try{const snapshot=await refreshWeeklyRankings();return json(res,200,{ok:true,generatedAt:snapshot.generatedAt,rankingCounts:Object.fromEntries(Object.entries(snapshot.rankings).map(([key,list])=>[key,list.length]))});}
   catch(error){console.error('Weekly ranking update failed:',error.message);return json(res,error.code==='DAILY_BUDGET'?429:502,{error:error.message||'주간 랭킹 갱신에 실패했습니다.'});}
 }
@@ -620,7 +641,8 @@ async function handleRequest(req,res) {
       const items=batches.flat().map(row=>normalize(row,region)).filter(item=>{if(seen.has(item.id))return false;seen.add(item.id);return true;});
       const householdInfo=await attachHouseholds(code,items);
       const observedAt=new Date().toISOString();
-      return json(res,200,{items,months,observedAt,region,hasData:items.length>0,householdInfo},'public, s-maxage=3600, stale-while-revalidate=86400');
+      const cacheControl=url.searchParams.get('refresh')==='1'?'no-store':'public, s-maxage=21600, stale-while-revalidate=86400';
+      return json(res,200,{items,months,observedAt,region,hasData:items.length>0,householdInfo},cacheControl);
     } catch(error) { return json(res, error.name==='TimeoutError'?504:error.code==='DAILY_BUDGET'?429:502,{error:error.message || '데이터 조회 중 오류가 발생했습니다.'}); }
   }
   if (req.method === 'GET' && url.pathname === '/api/rents') {
@@ -650,7 +672,8 @@ function msUntilKoreaMidnight(){
   const now=new Date(),next=new Date(now);next.setUTCHours(15,0,0,0);if(next<=now)next.setUTCDate(next.getUTCDate()+1);return next-now;
 }
 function scheduleRailwayRankings(){
-  if(!process.env.RAILWAY_SERVICE_ID)return;
+  if(!process.env.RAILWAY_SERVICE_ID){console.warn('Weekly ranking scheduler not started: RAILWAY_SERVICE_ID is missing.');return;}
+  console.log('Weekly ranking scheduler enabled; refreshing at Korea midnight.');
   const schedule=()=>setTimeout(()=>refreshWeeklyRankings().catch(error=>console.error('Scheduled weekly ranking refresh failed:',error.message)).finally(schedule),msUntilKoreaMidnight());
   getCache('rankings:weekly:v3').then(snapshot=>snapshot?null:refreshWeeklyRankings()).catch(error=>console.error('Initial weekly ranking refresh failed:',error.message)).finally(schedule);
 }

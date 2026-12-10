@@ -21,6 +21,9 @@
 .loading-skeleton{width:min(780px,100%);display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:15px}
 .loading-skeleton i{height:46px;border-radius:10px;background:linear-gradient(90deg,#f2f0eb 20%,#faf9f6 40%,#f2f0eb 60%);background-size:200% 100%;animation:lookup-shimmer 1.25s linear infinite}
 .loading-inline .loading-skeleton{display:none}
+.loading.loading-inline{height:auto;min-height:0;flex-direction:row;justify-content:flex-start;gap:8px;padding:8px 12px;font-size:12px}
+.loading.loading-inline .spinner{width:16px;height:16px;flex:none}
+.loading.loading-inline small{font-size:11px}
 .ranking-loading{display:grid;gap:0}
 .ranking-loading i{display:block;height:57px;border-bottom:1px solid rgba(26,26,25,.08);background:linear-gradient(90deg,#fff 20%,#f7f5f1 45%,#fff 70%);background-size:200% 100%;animation:ranking-shimmer 1.2s linear infinite}
 @keyframes ranking-shimmer{to{background-position:-200% 0}}

@@ -73,7 +73,7 @@ Supabase를 설정하지 않아도 단일 서버 프로세스 메모리 캐시�
 4. Healthcheck Path는 `/health`로 설정합니다. 서비스는 Railway가 제공하는 `PORT`에 바인딩합니다.
 5. Railway Public Networking에 `homuch.com` 도메인을 연결하고 Cloudflare DNS에 Railway가 제공한 CNAME 및 TXT 레코드를 등록합니다.
 
-Railway 실행 시 주간 랭킹 캐시가 없으면 첫 집계를 시작하고, 이후 한국 시간 자정에 매일 갱신합니다. 저장된 집계가 23시간 이상 오래되면 랭킹 요청에서도 갱신을 시도합니다. 상태 확인은 Railway 배포 로그의 `Weekly ranking refresh started`와 `Weekly ranking refresh completed` 메시지로 할 수 있습니다. Vercel용 `vercel.json`과 `/api/rankings-cron`은 대체 배포 환경을 위한 설정이며 Railway의 자동 갱신에는 사용되지 않습니다.
+Railway 실행 시 `RAILWAY_SERVICE_ID`가 있으면 주간 랭킹 캐시가 없을 때 첫 집계를 시작하고, 이후 한국 시간 자정에 매일 갱신합니다. 시작 로그의 `Weekly ranking scheduler enabled` 또는 누락 경고 `Weekly ranking scheduler not started: RAILWAY_SERVICE_ID is missing`으로 스케줄러 활성 여부를 확인할 수 있습니다. 저장된 집계가 23시간 이상 오래되면 랭킹 요청에서도 갱신을 시도합니다. 갱신 중에는 마지막 저장 스냅샷과 생성 시각을 계속 보여주며, 갱신 실패 시에도 이전 자료를 유지합니다. 세부 상태는 `Weekly ranking refresh started`, `Weekly ranking refresh completed`, `Initial weekly ranking refresh failed`, `Scheduled weekly ranking refresh failed` 로그로 확인합니다. Railway가 아닌 Vercel 배포에서는 `vercel.json`의 `/api/rankings-cron`이 매일 한국 시간 자정(UTC 15:00)에 실행됩니다. Vercel 프로젝트의 Production 환경변수에 `CRON_SECRET`이 있어야 하며, Cron Jobs는 Production 배포에서만 실행됩니다. Function Logs의 `Weekly ranking cron accepted` 이후 `Weekly ranking refresh started/completed`를 확인하면 크론 경로가 동작한 것입니다.
 
 ## 주요 URL 및 API
 
@@ -95,12 +95,12 @@ Railway 실행 시 주간 랭킹 캐시가 없으면 첫 집계를 시작하고,
 - 전월세: `https://apis.data.go.kr/1613000/RTMSDataSvcAptRent/getRTMSDataSvcAptRent`
 - 공동주택 단지 목록·기본정보: 국토교통부 K-apt API
 - 데이터 형식은 XML이며, 월별 자료의 전체 페이지를 읽습니다.
-- 거래 API 조회는 최신 3개월씩 순차 분할해 먼저 받은 자료를 화면에 표시합니다.
+- 거래 API는 선택한 전체 월을 한 번에 요청하며, 서버에서 월별 자료를 병렬로 수집해 결과를 표시합니다. 기존 조회 결과가 있으면 새 자료를 확인하는 동안 먼저 유지합니다.
 
 ## 호출량 절약과 캐시
 
 - 같은 지역·월의 조회는 서버 캐시를 재사용하고, 동일 캐시 키에 대한 동시 미캐시 요청은 하나의 upstream 호출 결과를 공유합니다.
-- 매매·전월세 월별 자료는 현재월과 직전월 1시간, 그 이전 월 7일 캐시합니다. 단지 목록은 24시간, 단지 기본정보는 7일 캐시합니다.
+- 매매·전월세 월별 자료는 현재월과 직전월 6시간, 그 이전 월 7일 캐시합니다. 단지 목록과 단지 기본정보는 각각 7일 캐시합니다. 주간 랭킹 스냅샷은 30일 보관해 다음 집계에 실패해도 이전 결과를 이어서 보여줍니다.
 - 서버 프로세스마다 외부 호출 동시성 및 요청 간격을 제한합니다. Supabase 설정 시 DB RPC로 한국 날짜 기준 API 그룹별 일일 호출 한도를 공유합니다.
 - 한도에 도달하면 조회 API는 `429`를 반환합니다. 운영 계정의 실제 일일 제공량보다 낮게 환경변수를 설정해 여유를 두세요.
 

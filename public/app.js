@@ -245,7 +245,7 @@ async function loadSeoLanding(){
 }
 async function loadRankings(attempt=0){
   try{const response=await fetch('/api/rankings',{cache:'no-store',headers:{Accept:'application/json'}});const data=await parseApiJson(response,'주간 랭킹');if(!response.ok)throw new Error(data.error||'랭킹을 불러오지 못했습니다.');state.rankings=data;renderRankings();if(data.updating&&attempt<20)setTimeout(()=>loadRankings(attempt+1),15000);}
-  catch{$('#rankingList').innerHTML='<p class="ranking-empty">주간 랭킹을 불러오지 못했습니다.</p>';}
+  catch{if(!state.rankings)$('#rankingList').innerHTML='<p class="ranking-empty">지난 집계를 불러오지 못했습니다. 잠시 후 다시 확인해 주세요.</p>';}
 }
 function setRankingCategory(category){
   state.rankingCategory=category;state.selectedRankingKey='';document.querySelectorAll('[data-ranking]').forEach(button=>button.classList.toggle('active',button.dataset.ranking===category));renderRankings();
@@ -253,9 +253,9 @@ function setRankingCategory(category){
 function renderRankings(){
   const data=state.rankings;if(!data)return;
   const updated=data.generatedAt?`업데이트 ${new Intl.DateTimeFormat('ko-KR',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}).format(new Date(data.generatedAt))}`:'집계 준비 중';
-  $('#rankingUpdated').textContent=data.updating?`${updated} · 새 자료 갱신 중`:updated;
+  $('#rankingUpdated').textContent=data.updating?`${updated} · 새 자료 갱신 중`:data.refreshMessage?`${updated} · 갱신 실패, 이전 집계 표시 중`:data.stale?`${updated} · 이전 집계 표시 중`:updated;
   const category=state.rankingCategory||'high',items=data.rankings?.[category]||[];
-  if(!data.ready||!items.length){$('#rankingList').innerHTML=!data.ready&&data.updating?'<div class="ranking-loading" aria-label="주간 단지 순위를 불러오고 있습니다."><i></i><i></i><i></i><i></i><i></i></div><p class="ranking-empty">이번 주 순위를 준비하고 있어요.</p>':`<p class="ranking-empty">${escapeHtml(data.refreshMessage||data.message||'이번 주 조건에 맞는 신고가 없습니다.')}</p>`;state.selectedRankingKey='';renderRankingPreview(null,category);return;}
+  if(!data.ready||!items.length){$('#rankingList').innerHTML=!data.ready?`<div class="ranking-loading" aria-label="주간 단지 순위를 불러오고 있습니다."><i></i><i></i><i></i><i></i><i></i></div><p class="ranking-empty">${escapeHtml(data.message||'이번 주 순위를 준비하고 있어요.')}</p>`:`<p class="ranking-empty">${escapeHtml(data.refreshMessage||data.message||'이번 주 조건에 맞는 신고가 없습니다.')}</p>`;state.selectedRankingKey='';renderRankingPreview(null,category);return;}
   const selected=items.find(item=>rankingItemKey(item)===state.selectedRankingKey)||items[0];state.selectedRankingKey=rankingItemKey(selected);
   $('#rankingList').innerHTML=items.slice(0,10).map((item,index)=>{const key=rankingItemKey(item),value=category==='volume'?`${item.count||0}건`:won(item.amountManwon);return `<button class="ranking-item ${key===state.selectedRankingKey?'is-selected':''}" type="button" data-ranking-complex data-ranking-key="${escapeHtml(key)}" aria-pressed="${key===state.selectedRankingKey}"><span class="ranking-number">${String(index+1).padStart(2,'0')}</span><span class="ranking-main"><strong>${escapeHtml(item.name)}</strong><small>${escapeHtml(`${item.sido} ${item.sigungu} ${item.dong||''}`.trim())}</small></span><span class="ranking-value">${escapeHtml(value)}</span></button>`;}).join('');
   renderRankingPreview(selected,category);
@@ -304,32 +304,41 @@ async function search(event, refresh=false) {
   const diff=(Number(to.slice(0,4))-Number(from.slice(0,4)))*12 + Number(to.slice(5))-Number(from.slice(5))+1;
   if(diff>24){showNotice('한 번에 조회할 수 있는 기간은 최대 24개월입니다.');return;}
   const requestId=++state.transactionRequestId;state.rentRequestId++;
-  state.lastQuery={code,from,to}; clearNotice(); $('#results').classList.add('hidden'); $('#welcome').classList.add('hidden'); $('#loading').classList.remove('hidden','loading-inline');$('#loading').scrollIntoView({behavior:'smooth',block:'start'});
-  state.items=[];state.rentItems=[];state.rentLoaded=false;state.rentPromise=null;state.view='sale';state.legalDong='all';state.householdInfo=null;state.selectedKey='';state.area='all';state.page=1;state.newTradeCutoff='';state.newTradeIds=null;
+  const query={code,from,to},snapshotKey=`homuch:transactions:v1:${code}:${from}:${to}`;
+  let cached=null;try{const saved=JSON.parse(sessionStorage.getItem(snapshotKey)||'null');if(saved?.query?.code===code&&saved.query.from===from&&saved.query.to===to)cached=saved.data;}catch{}
+  const currentMatches=state.region?.code===code&&state.lastQuery?.from===from&&state.lastQuery?.to===to&&state.items.length>0;
+  const hasSnapshot=Boolean(cached||currentMatches);
+  state.lastQuery=query;clearNotice();$('#welcome').classList.add('hidden');
+  $('#loading').classList.remove('hidden');$('#loading').classList.toggle('loading-inline',hasSnapshot);
+  if(!hasSnapshot){$('#results').classList.add('hidden');$('#loading').scrollIntoView({behavior:'smooth',block:'start'});}
+  state.rentItems=[];state.rentLoaded=false;state.rentPromise=null;state.view='sale';state.legalDong='all';state.householdInfo=null;state.selectedKey='';state.area='all';state.page=1;state.newTradeCutoff='';state.newTradeIds=null;
   $('#complexQuery').value='';$('#legalDongFilter').value='all';$('#showCanceled').checked=false;$('#sort').value='date-desc';
   $('#saleView').classList.add('active');$('#saleView').setAttribute('aria-selected','true');$('#rentView').classList.remove('active');$('#rentView').setAttribute('aria-selected','false');$('#rentStatus').classList.add('hidden');
-  $('#loadingTitle').textContent='실거래 자료를 확인하고 있어요';
-  $('#loadingDetail').textContent=`${state.regions.find(item=>item.code===code)?.sigungu||'선택 지역'} 거래 내역을 불러오고 있습니다.`;
-  $('#tableBody').innerHTML='';$('#tableCards').innerHTML='';$('#chart').className='chart-empty';$('#chart').textContent='거래 흐름을 준비하고 있어요.';$('#tableEmpty').textContent='상세 거래를 정리하고 있어요.';$('#tableEmpty').classList.remove('hidden');
+  $('#loadingTitle').textContent=hasSnapshot?(refresh?'최신 자료를 다시 확인하고 있어요':'새 거래 자료를 확인하고 있어요'):'실거래 자료를 확인하고 있어요';
+  $('#loadingDetail').textContent=`${state.regions.find(item=>item.code===code)?.sigungu||'선택 지역'}의 최근 조회 결과를 먼저 보여드리고 있습니다.`;
+  if(cached)applyTransactionSnapshot(cached,{stale:true});
+  else if(currentMatches)applyTransactionSnapshot({items:state.items,region:state.region,months:state.months,observedAt:state.observedAt,householdInfo:state.householdInfo},{stale:true});
+  else{$('#tableBody').innerHTML='';$('#tableCards').innerHTML='';$('#chart').className='chart-empty';$('#chart').textContent='거래 흐름을 준비하고 있어요.';$('#tableEmpty').textContent='상세 거래를 정리하고 있어요.';$('#tableEmpty').classList.remove('hidden');}
   try {
     state.complexListExpanded=false;state.mobileComplexCollapsed=false;
-    const response=await fetch(`/api/transactions?${new URLSearchParams({code,from,to})}`,{cache:'no-store',headers:{Accept:'application/json'}});
+    const params=new URLSearchParams({code,from,to,...(refresh?{refresh:'1'}:{})});
+    const response=await fetch(`/api/transactions?${params}`,{cache:refresh?'no-store':'default',headers:{Accept:'application/json'}});
     const data=await parseApiJson(response,'아파트 매매');
     if(requestId!==state.transactionRequestId)return;
     if(!response.ok)throw new Error(data.error||'거래 자료를 조회하지 못했습니다.');
-    state.items=data.items||[];state.region=data.region;state.months=data.months||monthRange(from,to).map(value=>value.replace('-',''));state.observedAt=data.observedAt;state.householdInfo=data.householdInfo||null;
-    $('#resultTitle').textContent=`${state.region.sido} ${state.region.sigungu} 거래 내역`;
-    $('#updatedAt').textContent=`마지막 확인 ${new Intl.DateTimeFormat('ko-KR',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}).format(new Date(state.observedAt))}`;
-    $('#totalCount').textContent=formatNumber(state.items.length);$('#filterSummary').textContent=`전체 법정동 · 전체 면적 · ${formatNumber(state.items.length)}건`;
-    $('#results').classList.remove('hidden');$('#results').scrollIntoView({behavior:'smooth',block:'start'});
-    await new Promise(resolve=>requestAnimationFrame(resolve));
-    if(requestId!==state.transactionRequestId)return;
-    updateFavoriteNewCounts();buildComplexes();renderResults();
+    applyTransactionSnapshot(data);if(!hasSnapshot)$('#results').scrollIntoView({behavior:'smooth',block:'start'});try{for(const key of Object.keys(sessionStorage))if(key.startsWith('homuch:transactions:v1:'))sessionStorage.removeItem(key);sessionStorage.setItem(snapshotKey,JSON.stringify({query,data}));}catch{}
     if(!state.items.length)showNotice('선택한 지역과 기간에는 확인된 거래가 없습니다. 다른 기간을 선택해 보세요.',true);
   } catch(error) {
-    if(requestId===state.transactionRequestId){$('#welcome').classList.remove('hidden');showNotice(error.message||'데이터 조회 중 오류가 발생했습니다.');}
+    if(requestId===state.transactionRequestId){if(hasSnapshot){$('#updatedAt').textContent='최근 조회 결과 · 갱신에 실패했습니다';showNotice(`${error.message||'자료 갱신에 실패했습니다.'} 이전 조회 결과를 표시하고 있습니다.`,true);}else{$('#welcome').classList.remove('hidden');showNotice(error.message||'데이터 조회 중 오류가 발생했습니다.');}}
   }
-  finally { if(requestId===state.transactionRequestId)$('#loading').classList.add('hidden'); }
+  finally { if(requestId===state.transactionRequestId){$('#loading').classList.add('hidden');$('#loading').classList.remove('loading-inline');} }
+}
+function applyTransactionSnapshot(data,{stale=false}={}){
+  state.items=data.items||[];state.region=data.region;state.months=data.months||monthRange(state.lastQuery.from,state.lastQuery.to).map(value=>value.replace('-',''));state.observedAt=data.observedAt;state.householdInfo=data.householdInfo||null;
+  $('#resultTitle').textContent=`${state.region.sido} ${state.region.sigungu} 거래 내역`;
+  $('#updatedAt').textContent=stale?'최근 조회 결과 · 새 자료 확인 중':`마지막 확인 ${new Intl.DateTimeFormat('ko-KR',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}).format(new Date(state.observedAt))}`;
+  $('#totalCount').textContent=formatNumber(state.items.length);$('#filterSummary').textContent=`전체 법정동 · 전체 면적 · ${formatNumber(state.items.length)}건`;
+  $('#results').classList.remove('hidden');$('#welcome').classList.add('hidden');updateFavoriteNewCounts();buildComplexes();renderResults();
 }
 function buildComplexes() {
   const previousKey=state.selectedKey;
@@ -462,7 +471,7 @@ function renderDetail() {
   $('#selectedAddress').textContent=selected?`${[selected.dong,selected.jibun&&`${selected.jibun}번지`].filter(Boolean).join(' · ')||'상세 위치 미제공'} · 위치 구분 정보`: '단지를 선택하면 월별 흐름을 볼 수 있어요.';
   const areaLabel=AREA_GROUPS.find(group=>group.id===state.area)?.label||'전체 면적';
   $('#tableCaption').textContent=selected?`${selected.name} · ${areaLabel} · ${state.view==='sale'?'신고가·신저가 및 직전 매매 비교':'전세·월세 신고 내역'}`:'전체 지역 거래를 단지별로 살펴보세요.';
-  $('#chartAreaLabel').textContent=selected?`조건 거래 ${valid.length}건`:'';
+  $('#chartAreaLabel').textContent=selected?(state.view==='sale'?`조건 거래 ${currentTrades.length}건`:`전세 ${currentTrades.filter(item=>item.type==='전세').length}건`):'';
   const latestSale=[...valid].sort((a,b)=>b.date.localeCompare(a.date))[0];
   const latestJeonse=selectedRentItems().filter(item=>item.type==='전세').sort((a,b)=>b.date.localeCompare(a.date))[0];
   const paired=latestSale?findComparableJeonse(latestSale,selected?.rentItems||[]):null;
@@ -475,7 +484,13 @@ function renderDetail() {
   const shownCount=state.view==='sale'?visibleItems().length:visibleRentItems().length;
   $('#totalCount').textContent=formatNumber(shownCount);
   $('#filterSummary').textContent=`${state.legalDong==='all'?'전체 법정동':state.legalDong} · ${areaLabel} · ${formatNumber(shownCount)}건`;
-  renderChart(valid);
+  if(state.view==='sale'){
+    $('#chartCountLabel').textContent='거래 건수';$('#chartPriceLabel').textContent='월 평균 매매가';$('#chartFootLabel').textContent='계약월 기준 · 신고된 매매 실거래가';
+    renderChart(valid,'매매');
+  }else{
+    $('#chartCountLabel').textContent='전세 건수';$('#chartPriceLabel').textContent='월 평균 전세 보증금';$('#chartFootLabel').textContent='계약월 기준 · 신고된 전세 보증금';
+    renderChart(currentTrades.filter(item=>item.type==='전세'&&Number.isFinite(item.depositManwon)).map(item=>({...item,amountManwon:item.depositManwon})),'전세');
+  }
   renderTable();
 }
 function findComparableJeonse(sale,rents){
@@ -490,8 +505,13 @@ async function setTransactionView(view){
   $('#rentStatus').classList.toggle('hidden',view!=='rent');
   if(view==='rent'&&!state.rentLoaded){
     $('#tableHead').innerHTML='';$('#tableBody').innerHTML='';$('#tableCards').innerHTML='';
+    $('#complexTypeLabel').textContent='선택 단지 전월세';$('#tableCaption').textContent='전월세 신고 내역';
+    $('#chartCountLabel').textContent='전세 건수';$('#chartPriceLabel').textContent='월 평균 전세 보증금';$('#chartFootLabel').textContent='계약월 기준 · 신고된 전세 보증금';
+    $('#totalCount').textContent='—';$('#filterSummary').textContent=`${state.legalDong==='all'?'전체 법정동':state.legalDong} · 전월세 거래를 불러오고 있습니다`;
+    $('#chart').className='chart-empty';$('#chart').textContent='전세 보증금 흐름을 불러오고 있습니다.';$('#chartCount').textContent='전세 조회 중';
     $('#tableEmpty').textContent='전월세 실거래를 불러오고 있습니다.';$('#tableEmpty').classList.remove('hidden');
     $('#pageLabel').textContent='조회 중';$('#pageNumber').textContent='—';$('#prevPage').disabled=true;$('#nextPage').disabled=true;
+    $('#rentStatus').textContent='선택한 기간의 전월세 실거래를 확인하고 있습니다.';
     renderComplexes();await loadRents();return;
   }
   renderComplexes();renderDetail();renderTable();
@@ -515,9 +535,9 @@ async function loadRents(){
   })();
   return state.rentPromise;
 }
-function renderChart(items) {
+function renderChart(items,tradeLabel='매매') {
   const host=$('#chart');
-  if(!items.length||!state.months?.length){host.className='chart-empty';host.textContent='선택한 조건의 거래 내역이 없습니다.';$('#chartCount').textContent='거래 없음';return;}
+  if(!items.length||!state.months?.length){host.className='chart-empty';host.textContent=`선택한 조건의 ${tradeLabel} 내역이 없습니다.`;$('#chartCount').textContent=`${tradeLabel} 거래 없음`;return;}
   host.className='';
   const data=state.months.map(ym=>{const rows=items.filter(t=>`${t.year}${t.month}`===ym);return {ym,count:rows.length,avg:rows.length?rows.reduce((s,t)=>s+(t.amountManwon||0),0)/rows.length:null};});
   const w=720,h=181,left=36,right=34,top=10,bottom=28,innerW=w-left-right,innerH=h-top-bottom;
@@ -536,7 +556,7 @@ function renderChart(items) {
   const labels=data.map((d,i)=>{if(data.length>12&&i%Math.ceil(data.length/8)!==0&&i!==data.length-1)return '';return `<text x="${x(i)}" y="${h-7}" text-anchor="middle" font-size="8" fill="#929d98">${monthLabel(d.ym)}</text>`}).join('');
   const noLine=points.length===0?`<text x="${w/2}" y="${top+innerH/2}" text-anchor="middle" font-size="10" fill="#a0aaa6">이 기간 거래 없음</text>`:'';
   host.innerHTML=`<svg class="chart" viewBox="0 0 ${w} ${h}" role="img" aria-label="월별 거래 건수와 평균 거래금액">${grid}${bars}${line}${circles}${labels}${noLine}</svg>`;
-  $('#chartCount').textContent=`거래 ${validItemsCount(items)}건 · 월별 평균 금액`;
+  $('#chartCount').textContent=`${tradeLabel} ${validItemsCount(items)}건 · 월별 평균 금액`;
 }
 function validItemsCount(items){return items.length;}
 function pricePerPyeong(transaction){
