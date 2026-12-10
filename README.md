@@ -96,6 +96,7 @@ Railway 실행 시 `RAILWAY_SERVICE_ID`가 있으면 주간 랭킹 캐시가 없
 | `/api/rankings` | 주간 아파트 랭킹 집계 |
 | `/api/map-config` | Kakao 지도 키 등록 여부(브라우저 표시용 JavaScript 키만 반환) |
 | `/api/map-points` | 현재 지도 bounds 안의 최근 거래 단지 가격 핀 및 저배율 클러스터 |
+| `/api/map-complex` | 지도에서 선택한 단지의 준공년도·세대수 기본정보 |
 | `/region/seoul/jongno` | 지역별 SEO 페이지 예시 |
 | `/apt/seoul/jongno/{complex-slug}` | 단지별 SEO 페이지 형태 |
 | `/sitemap.xml` | 지역 페이지 사이트맵 |

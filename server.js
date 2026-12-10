@@ -687,8 +687,8 @@ async function queryMapPoints(bounds,area='all'){
 function clusterMapPoints(points,zoom){
   const latestByComplex=new Map();for(const row of points){const key=[row.region_code,row.name,row.dong].join('|'),previous=latestByComplex.get(key);if(!previous||row.trade_date>previous.trade_date)latestByComplex.set(key,row);}points=[...latestByComplex.values()];
   // Kakao map levels are inverse: a smaller level number means a closer zoom.
-  if(zoom<=9)return points.map(row=>({...row,lat:Number(row.lat),lng:Number(row.lng),amountManwon:Number(row.amount_manwon)||0,date:row.trade_date,code:row.region_code}));
-  const level=zoom>11?'sigungu':'dong',groups=new Map();
+  if(zoom<=6)return points.map(row=>({...row,lat:Number(row.lat),lng:Number(row.lng),amountManwon:Number(row.amount_manwon)||0,date:row.trade_date,code:row.region_code}));
+  const level=zoom>10?'sigungu':'dong',groups=new Map();
   for(const row of points){const key=level==='sigungu'?`${row.sido}|${row.sigungu}`:`${row.sido}|${row.sigungu}|${row.dong}`;let group=groups.get(key);if(!group){group={...row,lat:0,lng:0,count:0,amountManwon:0,amountCount:0,code:row.region_code,cluster:true,clusterLevel:level};groups.set(key,group);}group.lat+=Number(row.lat);group.lng+=Number(row.lng);group.count++;if(Number(row.amount_manwon)>0){group.amountManwon+=Number(row.amount_manwon);group.amountCount++;}}
   return [...groups.values()].map(group=>({...group,lat:group.lat/group.count,lng:group.lng/group.count,amountManwon:group.amountCount?Math.round(group.amountManwon/group.amountCount):0,name:level==='sigungu'?group.sigungu:(group.dong||group.sigungu)}));
 }
@@ -697,7 +697,7 @@ async function getMapPoints(res,url){
   const params=url.searchParams;
   const bounds={south:Number(params.get('south')),west:Number(params.get('west')),north:Number(params.get('north')),east:Number(params.get('east'))},zoom=Number(params.get('zoom'))||8;
   if(Object.values(bounds).every(Number.isFinite)&&bounds.south<bounds.north&&bounds.west<bounds.east){
-    try{const rows=await queryMapPoints(bounds,params.get('area')||'all');if(rows?.length){const points=clusterMapPoints(rows,zoom),total=points.reduce((sum,point)=>sum+(point.cluster?point.count:1),0);return json(res,200,{ready:true,points,total,clustered:zoom>9,configured:Boolean(KAKAO_MAP_JS_KEY),geocodingConfigured:Boolean(KAKAO_REST_API_KEY)},'public, s-maxage=180, stale-while-revalidate=600');}}
+    try{const rows=await queryMapPoints(bounds,params.get('area')||'all');if(rows?.length){const points=clusterMapPoints(rows,zoom),total=points.reduce((sum,point)=>sum+(point.cluster?point.count:1),0);return json(res,200,{ready:true,points,total,clustered:zoom>6,configured:Boolean(KAKAO_MAP_JS_KEY),geocodingConfigured:Boolean(KAKAO_REST_API_KEY)},'public, s-maxage=180, stale-while-revalidate=600');}}
     catch(error){console.warn('Map bounds query failed:',error.message);return json(res,503,{error:'지도 단지 자료를 불러오지 못했습니다. Supabase 지도 테이블 설정을 확인해 주세요.'});}
   }
   const snapshot=await getCache('rankings:weekly:v4')||await getStaleCache('rankings:weekly:v4')||await getCache('rankings:weekly:v3')||await getStaleCache('rankings:weekly:v3');
@@ -709,6 +709,19 @@ async function getMapPoints(res,url){
   }
   const visiblePoints=Object.values(bounds).every(Number.isFinite)?points.filter(point=>point.lat>=bounds.south&&point.lat<=bounds.north&&point.lng>=bounds.west&&point.lng<=bounds.east):points;
   return json(res,200,{ready:true,points:visiblePoints,total:visiblePoints.length,configured:Boolean(KAKAO_MAP_JS_KEY),geocodingConfigured:Boolean(KAKAO_REST_API_KEY),geocodeFailure:mapGeocodeFailure||undefined,generatedAt:snapshot.generatedAt},'public, s-maxage=180, stale-while-revalidate=600');
+}
+async function getMapComplexDetails(res,url){
+  const code=String(url.searchParams.get('code')||''),name=String(url.searchParams.get('name')||''),dong=String(url.searchParams.get('dong')||''),jibun=normalizedName(url.searchParams.get('jibun')||''),tradeYear=String(url.searchParams.get('buildYear')||'');
+  const region=REGIONS.find(item=>item.code===code);if(!region||!name||name.length>100)return json(res,400,{error:'단지 정보를 확인할 수 없습니다.'});
+  if(!APT_INFO_KEY)return json(res,200,{buildYear:/^\d{4}$/.test(tradeYear)?tradeYear:null,households:null,infoMessage:'공동주택 기본정보 API 키가 설정되지 않았습니다.'});
+  try{
+    const list=await requestAptList(code),matches=list.filter(row=>normalizedName(field(row,'kaptName'))===normalizedName(name)&&(!field(row,'as3')||normalizedName(field(row,'as3'))===normalizedName(dong))),codes=matches.map(row=>field(row,'kaptCode')).filter(Boolean);
+    const basic=[];for(let i=0;i<codes.length;i+=5){const rows=await Promise.all(codes.slice(i,i+5).map(async kaptCode=>({kaptCode,info:await requestAptBasis(kaptCode)})));basic.push(...rows.filter(row=>row.info));}
+    let chosen=basic.filter(row=>jibun&&field(row.info,'kaptAddr')&&normalizedName(field(row.info,'kaptAddr')).includes(jibun));if(chosen.length!==1&&basic.length===1)chosen=basic;
+    const info=chosen.length===1?chosen[0].info:null,householdText=info?field(info,'kaptdaCnt','householdCount'):'';const households=householdText?Number(householdText.replace(/,/g,'')):null;
+    const used=info?field(info,'kaptUsedate','useDate'):'';const constructionYear=/^\d{4}/.test(used)?used.slice(0,4):(/^\d{4}$/.test(tradeYear)?tradeYear:null);
+    return json(res,200,{buildYear:constructionYear,households:Number.isFinite(households)?households:null,infoMessage:info?null:(basic.length?'단지 기본정보를 명확히 연결하지 못했습니다.':'등록된 공동주택 기본정보가 없습니다.')},'public, s-maxage=3600, stale-while-revalidate=86400');
+  }catch(error){return json(res,502,{buildYear:/^\d{4}$/.test(tradeYear)?tradeYear:null,households:null,infoMessage:error.message||'단지 기본정보를 불러오지 못했습니다.'});}
 }
 async function refreshNationalMapCache(){
   if(nationalMapRefresh)return nationalMapRefresh;
@@ -756,6 +769,7 @@ async function handleRequest(req,res) {
   if(req.method==='GET'&&url.pathname==='/api/seo')return getSeoPage(req,res,url);
   if(req.method==='GET'&&url.pathname==='/api/complex-search')return searchComplexDirectory(res,url);
   if(req.method==='GET'&&url.pathname==='/api/map-config')return getMapConfig(res);
+  if(req.method==='GET'&&url.pathname==='/api/map-complex')return getMapComplexDetails(res,url);
   if(req.method==='GET'&&url.pathname==='/api/map-points')return getMapPoints(res,url);
   if(req.method==='GET'){
     const segments=url.pathname.split('/').filter(Boolean).map(segment=>{try{return decodeURIComponent(segment);}catch{return segment;}});
@@ -820,8 +834,8 @@ function renderHomeDocument(snapshot){
   if(!snapshot?.ready)return html;
   const high=snapshot.rankings?.high||[];
   const rankingMarkup=high.length?high.slice(0,10).map((item,index)=>`<button class="ranking-item ${index===0?'is-selected':''}" type="button" data-ranking-complex data-ranking-key="${htmlEscape([item.code,item.name,item.dong,item.jibun,item.area||''].join('|'))}"><span class="ranking-number">${String(index+1).padStart(2,'0')}</span><span class="ranking-main"><strong>${htmlEscape(item.name)}</strong><small>${htmlEscape([item.sido,item.sigungu,item.dong].filter(Boolean).join(' '))}</small></span><span class="ranking-value">${htmlEscape(item.value||formatAmount(item.amountManwon))}</span></button>`).join(''):'<p class="ranking-empty">이번 주 신고가 자료가 없습니다.</p>';
-  const renderDistricts=(rows,kind)=>rows?.length?rows.slice(0,5).map((item,index)=>`<li><span class="curation-rank">${index+1}</span><span><strong>${htmlEscape(item.sigungu)}</strong><small>${htmlEscape(item.sido)} · 신고가 ${item.high}/${item.total}건</small></span><b>${kind==='ratio'?`${(item.ratio*100).toFixed(1)}%`:`${item.high}건`}</b></li>`).join(''):'<li class="curation-placeholder">최근 신고가 자료가 없습니다.</li>';
-  const renderPopular=rows=>rows?.length?rows.slice(0,5).map((item,index)=>`<li><span class="curation-rank">${index+1}</span><span><strong>${htmlEscape(item.name)}</strong><small>${htmlEscape([item.sido,item.sigungu,item.dong].filter(Boolean).join(' '))}</small></span><b>${item.count}건</b></li>`).join(''):'<li class="curation-placeholder">해당 가격대 거래 자료가 없습니다.</li>';
+  const renderDistricts=(rows,kind)=>rows?.length?rows.slice(0,5).map((item,index)=>`<li><span class="curation-rank">${index+1}</span><span><strong>${htmlEscape(item.sigungu)}</strong><small>${htmlEscape(item.sido)} · 신고가 ${item.high}/${item.total}건</small></span><span class="curation-value">${kind==='ratio'?`${(item.ratio*100).toFixed(1)}%`:`${item.high}건`}</span></li>`).join(''):'<li class="curation-placeholder">최근 신고가 자료가 없습니다.</li>';
+  const renderPopular=rows=>rows?.length?rows.slice(0,5).map((item,index)=>`<li><span class="curation-rank">${index+1}</span><span><strong>${htmlEscape(item.name)}</strong><small>${htmlEscape([item.sido,item.sigungu,item.dong].filter(Boolean).join(' '))}</small></span><span class="curation-value">${item.count}건</span></li>`).join(''):'<li class="curation-placeholder">해당 가격대 거래 자료가 없습니다.</li>';
   const cur=snapshot.curation||{};
   html=html.replace(/<div id="rankingList" class="ranking-list" aria-live="polite">[\s\S]*?<\/div><\/div>/,`<div id="rankingList" class="ranking-list" aria-live="polite">${rankingMarkup}</div>`)
     .replace(/(<ol id="highDistrictList" class="curation-list">)[\s\S]*?(<\/ol>)/,`$1${renderDistricts(cur.regionHighlightsByRatio,'ratio')}$2`)
