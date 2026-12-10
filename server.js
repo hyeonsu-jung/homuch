@@ -465,7 +465,7 @@ function renderSeoHtml(req,region,complexSlug,allItems,selection={}){
 }
 function formatAmount(value){if(value==null)return '—';const amount=Number(value);return amount>=10000?`${new Intl.NumberFormat('ko-KR',{maximumFractionDigits:1}).format(Math.round(amount/1000)/10)}억`:`${new Intl.NumberFormat('ko-KR').format(amount)}만원`;}
 async function getSeoPage(req,res,url){
-  const sidoSlug=url.searchParams.get('sido')||'',sigunguSlug=url.searchParams.get('sigungu')||'',complexSlug=url.searchParams.get('complex')||'';
+  const sidoSlug=url.searchParams.get('sido')||'',sigunguSlug=url.searchParams.get('sigungu')||'',complexSlug=url.searchParams.get('complexSlug')||'',complexName=url.searchParams.get('complex')||'',complexDong=url.searchParams.get('dong')||'';
   const region=REGIONS.find(item=>seoSlug(item.sido,'city')===sidoSlug&&seoSlug(item.sigungu,'district')===sigunguSlug);
   if(!region)return json(res,404,{error:'지역 페이지를 찾을 수 없습니다.'});
   try{
@@ -473,7 +473,12 @@ async function getSeoPage(req,res,url){
     const items=batches.flat().map(row=>normalize(row,region));
     const complex=complexSlug?items.find(item=>complexSeoPath(region,{name:item.apartment,dong:item.dong,jibun:item.jibun}).split('/').at(-1)===complexSlug):null;
     if(complexSlug&&!complex)return json(res,404,{error:'단지 페이지를 찾을 수 없습니다.'});
-    const body=renderSeoHtml(req,region,complexSlug,items,{name:url.searchParams.get('complex')||'',dong:url.searchParams.get('dong')||''});
+    // /region links carry a Korean complex name, while /apt links carry a slug.
+    // Resolve the former against the fetched rows so a selected complex can render
+    // as its own page without interpreting its name as a slug.
+    const selected=complexName?items.find(item=>normalizeComplexSearch(item.apartment)===normalizeComplexSearch(complexName)&&(!complexDong||item.dong===complexDong)):null;
+    const selectedSlug=selected?complexSeoPath(region,{name:selected.apartment,dong:selected.dong,jibun:selected.jibun}).split('/').at(-1):'';
+    const body=renderSeoHtml(req,region,complexSlug||selectedSlug,items,{name:complexName,dong:complexDong});
     res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'public, s-maxage=3600, stale-while-revalidate=86400'});res.end(body);
   }catch(error){json(res,error.name==='TimeoutError'?504:502,{error:error.message||'페이지 자료를 불러오지 못했습니다.'});}
 }
@@ -633,7 +638,7 @@ async function handleRequest(req,res) {
       seoUrl.searchParams.set('sido',segments[1]);seoUrl.searchParams.set('sigungu',segments[2]);for(const key of ['complex','dong'])if(url.searchParams.has(key))seoUrl.searchParams.set(key,url.searchParams.get(key));return getSeoPage(req,res,seoUrl);
     }
     if(segments.length===4&&segments[0]==='apt'){
-      seoUrl.searchParams.set('sido',segments[1]);seoUrl.searchParams.set('sigungu',segments[2]);seoUrl.searchParams.set('complex',segments[3]);return getSeoPage(req,res,seoUrl);
+      seoUrl.searchParams.set('sido',segments[1]);seoUrl.searchParams.set('sigungu',segments[2]);seoUrl.searchParams.set('complexSlug',segments[3]);return getSeoPage(req,res,seoUrl);
     }
   }
   if(req.method==='GET'&&url.pathname==='/api/rankings')return getRankings(res);
