@@ -66,9 +66,9 @@
     list.innerHTML=rows.length?rows.slice(0,5).map((item,index)=>`<li><button type="button" data-region-code="${escape(item.region)}"><span class="curation-rank">${index+1}</span><span class="curation-main"><strong>${escape(item.sigungu)}</strong><small>${escape(item.sido)} · 신고가 ${item.high}/${item.total}건</small></span><span class="curation-value">${selectedRegionSort==='ratio'?`${(item.ratio*100).toFixed(1)}%`:`${item.high}건`}</span></button></li>`).join(''):'<li class="curation-placeholder">최근 30일에 집계된 신고가가 없습니다.</li>';
   }
   function renderPopular(data) {
-    const list=$('#popularList'),rows=data?.curation?.popular84?.[selectedBand]||[],sido=$('#popularSido')?.value||'all';
+    const list=$('#popularList'),sido=$('#popularSido')?.value||'all',rows=data?.curation?.popular84?.[selectedBand]||[],bySido=data?.curation?.popular84BySido?.[selectedBand]?.[sido];
     if(!list)return;
-    const filtered=rows.filter(item=>sido==='all'||item.sido===sido);
+    const filtered=sido==='all'?rows:(bySido||rows.filter(item=>item.sido===sido));
     list.innerHTML=filtered.length?filtered.slice(0,5).map((item,index)=>`<li><button type="button" data-map-point="${escape(pointId(item))}"><span class="curation-rank">${index+1}</span><span class="curation-main"><strong>${escape(item.name)}</strong><small>${escape([item.sido,item.sigungu,item.dong].filter(Boolean).join(' '))}</small></span><span class="curation-value">${item.count}건 · ${money(item.amountManwon)}</span></button></li>`).join(''):'<li class="curation-placeholder">선택한 지역·가격대의 거래가 아직 없습니다.</li>';
   }
   function renderMapList(points) {

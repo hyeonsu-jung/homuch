@@ -548,6 +548,18 @@ async function buildWeeklyRankings(){
       const district=districtStats.get(districtKey),peak=Math.max(...rows.map(item=>item.amountManwon));
       district.total+=recent.length;district.high+=recent.filter(item=>item.amountManwon>=peak).length;
     }
+  }
+  const rankedRegionCodes=new Set(regions.map(region=>region.code));
+  const extraPopularRegions=REGIONS.filter(region=>!rankedRegionCodes.has(region.code));
+  console.log(`Nationwide 84sqm popularity refresh started: ${extraPopularRegions.length} additional regions; ${monthSince.length} months.`);
+  const extraPopularDatasets=await Promise.all(extraPopularRegions.map(async region=>{
+    const pages=await Promise.all(monthSince.map(month=>requestMonth(region.code,month.replace('-',''))));
+    const items=pages.flat().map(row=>normalize(row,region)).filter(item=>!item.canceled&&item.apartment&&Number.isFinite(item.amountManwon)&&Number.isFinite(item.area)&&item.area>0);
+    return {region,items};
+  }));
+  console.log(`Nationwide 84sqm popularity source loaded: ${rankedRegionCodes.size+extraPopularDatasets.length}/${REGIONS.length} regions.`);
+  const popularDatasets=[...datasets,...extraPopularDatasets];
+  for(const {region,items} of popularDatasets){
     const recentItems=items.filter(item=>monthSince.includes(item.date.slice(0,7))&&item.area>=80&&item.area<90);
     for(const item of recentItems){
       const bands=item.amountManwon>=300000?['30up']:item.amountManwon<=50000?['5down','10down','15down','20down']:item.amountManwon<=100000?['10down','15down','20down']:item.amountManwon<=150000?['15down','20down']:item.amountManwon<=200000?['20down']:[];
@@ -559,9 +571,13 @@ async function buildWeeklyRankings(){
     }
   }
   const regionHighlights=[...districtStats.values()].filter(item=>item.total).map(item=>({...item,ratio:item.high/item.total}));
-  const popular84={};
-  for(const band of ['30up','20down','15down','10down','5down'])popular84[band]=[...popularGroups.values()].filter(item=>item.band===band).sort((a,b)=>b.count-a.count||b.date.localeCompare(a.date)).slice(0,10);
-  const curation={regionHighlightsByRatio:[...regionHighlights].sort((a,b)=>b.ratio-a.ratio).slice(0,10),regionHighlightsByCount:[...regionHighlights].sort((a,b)=>b.high-a.high).slice(0,10),popular84,generatedAt:new Date().toISOString()};
+  const popular84={},popular84BySido={};
+  const popularSort=(a,b)=>b.count-a.count||b.date.localeCompare(a.date);
+  for(const band of ['30up','20down','15down','10down','5down']){
+    const bandItems=[...popularGroups.values()].filter(item=>item.band===band).sort(popularSort);popular84[band]=bandItems.slice(0,10);popular84BySido[band]={};
+    for(const sido of new Set(bandItems.map(item=>item.sido)))popular84BySido[band][sido]=bandItems.filter(item=>item.sido===sido).slice(0,10);
+  }
+  const curation={regionHighlightsByRatio:[...regionHighlights].sort((a,b)=>b.ratio-a.ratio).slice(0,10),regionHighlightsByCount:[...regionHighlights].sort((a,b)=>b.high-a.high).slice(0,10),popular84,popular84BySido,popularCoverage:'nationwide-v1',generatedAt:new Date().toISOString()};
   const directory=new Map(),searchMonths=new Set(recentMonthRange(3).map(month=>`${month.slice(0,4)}-${month.slice(4)}`));
   for(const {region,items} of datasets)for(const item of items){
     if(!item.apartment||!searchMonths.has(item.date.slice(0,7)))continue;
@@ -650,11 +666,12 @@ async function getRankings(res){
     if(canRefresh)refreshWeeklyRankings().catch(error=>console.error('Weekly ranking refresh failed:',error.message));
     return json(res,200,{ready:false,updating:Boolean(weeklyRankingRefresh)||canRefresh,message:weeklyRankingError||(process.env.RAILWAY_SERVICE_ID?'이번 주 아파트 흐름을 처음 집계하고 있습니다. 잠시 후 자동으로 표시됩니다.':'주간 집계를 준비 중입니다. 정기 집계가 완료되면 여기에 표시됩니다.')});
   }
-  if(!snapshot.curation&&process.env.RAILWAY_SERVICE_ID&&Date.now()>=weeklyRankingRetryAt)refreshWeeklyRankings().catch(error=>console.error('Curation ranking refresh failed:',error.message));
+  const needsNationwidePopularity=snapshot.curation?.popularCoverage!=='nationwide-v1';
+  if(needsNationwidePopularity&&process.env.RAILWAY_SERVICE_ID&&Date.now()>=weeklyRankingRetryAt)refreshWeeklyRankings().catch(error=>console.error('Nationwide popular apartment refresh failed:',error.message));
   const age=Date.now()-Date.parse(snapshot.generatedAt),stale=!Number.isFinite(age)||age>=23*60*60_000;
-  const canRefresh=stale&&Boolean(process.env.RAILWAY_SERVICE_ID)&&Date.now()>=weeklyRankingRetryAt;
+  const canRefresh=(stale||needsNationwidePopularity)&&Boolean(process.env.RAILWAY_SERVICE_ID)&&Date.now()>=weeklyRankingRetryAt;
   if(canRefresh)refreshWeeklyRankings().catch(error=>console.error('Stale weekly ranking refresh failed:',error.message));
-  return json(res,200,{...snapshot,stale,updating:Boolean(weeklyRankingRefresh)||canRefresh||!snapshot.curation,refreshMessage:weeklyRankingError||undefined},'no-store');
+  return json(res,200,{...snapshot,stale,updating:Boolean(weeklyRankingRefresh)||canRefresh||(!snapshot.curation&&Boolean(process.env.RAILWAY_SERVICE_ID)),refreshMessage:weeklyRankingError||undefined},'no-store');
 }
 function mapCandidates(snapshot,{code='',area='all',band='20down'}={}){
   const rows=[...(snapshot.rankings?.high||[]),...(snapshot.rankings?.low||[]),...(snapshot.rankings?.volume||[]),...(snapshot.rankings?.drop||[]),...(snapshot.curation?.popular84?.[band]||[])];
@@ -853,7 +870,7 @@ function scheduleRailwayRankings(){
   if(!process.env.RAILWAY_SERVICE_ID){console.warn('Weekly ranking scheduler not started: RAILWAY_SERVICE_ID is missing.');return;}
   console.log('Weekly ranking scheduler enabled; refreshing at Korea midnight.');
   const schedule=()=>setTimeout(()=>Promise.allSettled([refreshWeeklyRankings(),refreshNationalMapCache()]).then(results=>{for(const result of results)if(result.status==='rejected')console.error('Scheduled cache refresh failed:',result.reason?.message||result.reason);}).finally(schedule),msUntilKoreaMidnight());
-  getCache('rankings:weekly:v4').then(snapshot=>snapshot?null:refreshWeeklyRankings()).catch(error=>console.error('Initial weekly ranking refresh failed:',error.message)).finally(schedule);
+  getCache('rankings:weekly:v4').then(snapshot=>snapshot?.curation?.popularCoverage==='nationwide-v1'?null:refreshWeeklyRankings()).catch(error=>console.error('Initial weekly ranking refresh failed:',error.message)).finally(schedule);
   if(SUPABASE_URL&&SUPABASE_KEY&&KEY&&KAKAO_REST_API_KEY)refreshNationalMapCache().catch(error=>console.error('Initial national map cache refresh failed:',error.message));
 }
 if(require.main===module)http.createServer(handleRequest).listen(PORT,'0.0.0.0',()=>{console.log(`아파트 실거래 조회 서비스가 0.0.0.0:${PORT}에서 실행 중입니다.`);scheduleRailwayRankings();});
