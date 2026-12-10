@@ -8,6 +8,28 @@ create table if not exists public.api_cache (
 alter table public.api_cache enable row level security;
 grant select, insert, update, delete on public.api_cache to service_role;
 
+-- Bounds-queryable, nationwide apartment map cache. Refreshes automatically from Railway.
+create table if not exists public.apartment_map_points (
+  complex_id text primary key,
+  region_code text not null,
+  sido text not null,
+  sigungu text not null,
+  dong text,
+  name text not null,
+  jibun text,
+  lat double precision not null check (lat between 33 and 39),
+  lng double precision not null check (lng between 124 and 132),
+  amount_manwon integer,
+  trade_date date,
+  area double precision,
+  updated_at timestamptz not null default now()
+);
+create index if not exists apartment_map_points_lat_lng_idx on public.apartment_map_points (lat, lng);
+create index if not exists apartment_map_points_region_idx on public.apartment_map_points (region_code);
+create index if not exists apartment_map_points_trade_date_idx on public.apartment_map_points (trade_date desc);
+alter table public.apartment_map_points enable row level security;
+grant select, insert, update, delete on public.apartment_map_points to service_role;
+
 create table if not exists public.api_daily_usage (
   bucket text not null,
   usage_date date not null,

@@ -13,7 +13,8 @@
 - 공동주택 기본정보 API를 이용한 단지 세대수 표시
 - 주간 신고가·신저가·급락·거래량 랭킹
 - Kakao 지도 가격 핀, 84㎡대 가격 구간별 인기 단지, 시·군·구 신고가 집중도
-- 카카오 좌표 서버 캐싱: Supabase `api_cache`를 사용하며 단지별 최초 조회 뒤 재사용
+- 지도 bounds 조회: 단지의 좌표와 최근 3개월 대표 실거래를 `apartment_map_points`에 저장해 지도 영역 기준으로 조회하며, 넓은 화면에서는 시군구/동 클러스터로 집계
+- Kakao 좌표 서버 캐싱: Supabase `api_cache`를 사용하며 단지별 최초 조회 뒤 재사용
 - 홈/지역 페이지의 랭킹·큐레이션과 지역 거래 요약을 서버 HTML에 포함해 검색봇도 초기 내용을 읽을 수 있습니다.
 - 로그인 없이 브라우저에 저장하는 관심 단지·최근 본 단지와 새 거래 표시
 - 거래 금액에서 여는 취득세·중개보수·대출 상환액 참고 계산기
@@ -54,6 +55,7 @@ npm start
 | `SUPABASE_URL` | 권장 | Supabase 프로젝트 URL. |
 | `SUPABASE_SERVICE_ROLE_KEY` | 권장 | 서버 전용 Secret/service-role 키. Publishable/anon 키가 아닙니다. |
 | `SUPABASE_CACHE_TABLE` | 선택 | 캐시 테이블명. 기본값은 `api_cache`입니다. |
+| `SUPABASE_MAP_TABLE` | 선택 | 지도 단지 캐시 테이블명. 기본값은 `apartment_map_points`입니다. |
 | `KAKAO_MAP_JS_KEY` | 지도 표시 시 필요 | Kakao Developers JavaScript 키. Kakao 앱 플랫폼에 `https://homuch.com`과 로컬 개발 도메인을 등록합니다. |
 | `KAKAO_REST_API_KEY` | 지도 가격 핀 시 필요 | 서버에서 Kakao Local 키워드 지오코딩을 할 때 쓰는 REST API 키. Railway에만 두며 좌표는 Supabase 캐시에 1년 저장합니다. |
 | `MOLIT_DAILY_BUDGET` | 선택 | 매매 API 서버 보호 호출 한도. 기본 `8000`회/일. |
@@ -66,11 +68,11 @@ npm start
 
 ## Supabase 설정
 
-프로젝트의 SQL Editor에서 [`supabase/schema.sql`](supabase/schema.sql)을 한 번 실행합니다. 이 스크립트는 `api_cache`, `api_daily_usage` 테이블과 `consume_api_call_limit` 함수를 생성합니다. 지도 좌표도 기존 `api_cache`를 사용하므로 별도 테이블이 필요하지 않습니다. 이후 Railway Variables에 `SUPABASE_URL`과 서버 전용 `SUPABASE_SERVICE_ROLE_KEY`를 등록하고 서비스를 재배포합니다.
+프로젝트의 SQL Editor에서 [`supabase/schema.sql`](supabase/schema.sql)을 실행합니다. 기존 설정에 새 테이블을 반영할 때도 전체 스크립트를 다시 실행해도 됩니다. 스크립트는 `api_cache`, `api_daily_usage`, bounds 조회용 `apartment_map_points` 테이블과 `consume_api_call_limit` 함수를 생성합니다. Railway Variables에 `SUPABASE_URL`과 서버 전용 `SUPABASE_SERVICE_ROLE_KEY`를 등록한 뒤 재배포합니다.
 
 Supabase를 설정하지 않아도 단일 서버 프로세스 메모리 캐시로 앱은 실행되지만, 서버 재시작·다중 인스턴스 간에는 캐시와 일일 한도 사용량을 공유하지 못합니다. Supabase 오류 시 관련 경고가 서버 로그에 기록됩니다.
 
-지도 좌표 캐시는 별도 SQL 없이 기존 `api_cache`를 씁니다. Kakao Developers에서 JavaScript 키와 REST 키를 각각 발급하고, JavaScript 앱 설정의 Web 플랫폼에 `https://homuch.com`을 추가해야 합니다. 지도 JavaScript 키는 브라우저에 전달되며 REST 키는 서버 지오코딩에만 사용됩니다.
+Kakao Developers에서 JavaScript 키와 REST 키를 각각 발급하고, JavaScript 앱 설정의 Web 플랫폼에 `https://homuch.com`을 추가합니다. 지도 JavaScript 키는 브라우저에 전달되며 REST 키는 서버 지오코딩에만 사용됩니다. Railway 기동 시 전국 시군구별 최근 3개월 매매 자료를 훑어 실제 거래가 있는 모든 단지의 위치·최근 거래를 백그라운드에서 구축하고, 이후 자정마다 갱신합니다. 최초 전국 구축은 지역 수와 공공 API 응답 시간에 따라 오래 걸릴 수 있으며, Railway Deploy Logs에서 `National map cache progress` 진행률을 확인할 수 있습니다. 스키마 적용 전에는 `/api/map-points`가 지도 캐시 테이블 설정 오류를 반환합니다.
 
 ## Railway 배포
 
@@ -93,7 +95,7 @@ Railway 실행 시 `RAILWAY_SERVICE_ID`가 있으면 주간 랭킹 캐시가 없
 | `/api/rents?code=11680&from=2026-01&to=2026-06` | 전월세 실거래 조회 |
 | `/api/rankings` | 주간 아파트 랭킹 집계 |
 | `/api/map-config` | Kakao 지도 키 등록 여부(브라우저 표시용 JavaScript 키만 반환) |
-| `/api/map-points` | 랭킹 단지, 면적·지역 필터를 적용한 가격 핀과 캐시 좌표 |
+| `/api/map-points` | 현재 지도 bounds 안의 최근 거래 단지 가격 핀 및 저배율 클러스터 |
 | `/region/seoul/jongno` | 지역별 SEO 페이지 예시 |
 | `/apt/seoul/jongno/{complex-slug}` | 단지별 SEO 페이지 형태 |
 | `/sitemap.xml` | 지역 페이지 사이트맵 |

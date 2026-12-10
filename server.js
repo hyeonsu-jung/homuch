@@ -17,6 +17,7 @@ const APT_BASIS_ENDPOINT = 'https://apis.data.go.kr/1613000/AptBasisInfoServiceV
 const SUPABASE_URL = (process.env.SUPABASE_URL || '').replace(/\/$/, '');
 const SUPABASE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
 const CACHE_TABLE = process.env.SUPABASE_CACHE_TABLE || 'api_cache';
+const MAP_TABLE = process.env.SUPABASE_MAP_TABLE || 'apartment_map_points';
 const TX_DAILY_BUDGET = Number(process.env.MOLIT_DAILY_BUDGET || 8000);
 const RENT_DAILY_BUDGET = Number(process.env.RENT_DAILY_BUDGET || 8000);
 const KAPT_DAILY_BUDGET = Number(process.env.KAPT_DAILY_BUDGET || 4000);
@@ -35,6 +36,8 @@ let nationalComplexRetryAt = 0;
 let weeklyRankingError = '';
 let weeklyRankingRetryAt = 0;
 let mapGeocodeFailure = '';
+let nationalMapRefresh = null;
+const mapGeocodeInflight = new Map();
 let upstreamActive = 0;
 const upstreamSlotWaiters = [];
 let upstreamStartQueue = Promise.resolve();
@@ -43,7 +46,7 @@ const SEO_CITY_SLUGS = {'서울특별시':'seoul','부산광역시':'busan','대
 const SEO_DISTRICT_SLUGS = {'종로구':'jongno','중구':'jung','용산구':'yongsan','성동구':'seongdong','광진구':'gwangjin','동대문구':'dongdaemun','중랑구':'jungnang','성북구':'seongbuk','강북구':'gangbuk','도봉구':'dobong','노원구':'nowon','은평구':'eunpyeong','서대문구':'seodaemun','마포구':'mapo','양천구':'yangcheon','강서구':'gangseo','구로구':'guro','금천구':'geumcheon','영등포구':'yeongdeungpo','동작구':'dongjak','관악구':'gwanak','서초구':'seocho','강남구':'gangnam','송파구':'songpa','강동구':'gangdong','성남시 분당구':'bundang','수원시 영통구':'yeongtong','부천시 원미구':'wonmi','해운대구':'haeundae','수영구':'suyeong'};
 
 function cacheTtl(key) {
-  if (key.startsWith('map:coordinates:v1:')) return 365*24*60*60_000;
+  if (key.startsWith('map:coordinates:v1:')||key.startsWith('map:coordinates:v2:')) return 365*24*60*60_000;
   if (key.startsWith('transactions:') || key.startsWith('rents:')) {
     const prefix=key.startsWith('transactions:')?'transactions:':'rents:';
     const month = key.slice(prefix.length).split(':').at(-1);
@@ -665,25 +668,37 @@ function mapCandidates(snapshot,{code='',area='all',band='20down'}={}){
   }).sort((a,b)=>(Number(b.count)||0)-(Number(a.count)||0)).slice(0,24);
 }
 async function geocodeComplex(item){
-  const key=`map:coordinates:v1:${[item.code,item.name,item.dong,item.jibun].join('|')}`;
-  const cached=await getCache(key);if(cached)return cached;
-  if(!KAKAO_REST_API_KEY)return null;
-  const region=REGIONS.find(row=>row.code===item.code),query=[region?.sido,region?.sigungu,item.dong,item.name].filter(Boolean).join(' ');
-  try{
-    const endpoint=new URL('https://dapi.kakao.com/v2/local/search/keyword.json');endpoint.searchParams.set('query',query);endpoint.searchParams.set('size','1');
-    const response=await fetch(endpoint,{headers:{Authorization:`KakaoAK ${KAKAO_REST_API_KEY}`},signal:AbortSignal.timeout(6000)});
-    if(!response.ok){
-      mapGeocodeFailure=response.status===401||response.status===403?`Kakao REST API 인증/권한 오류 (HTTP ${response.status}). Kakao 앱의 지도 API 사용 설정과 REST 키를 확인하세요.`:response.status===429?`Kakao REST API 일일 한도 초과 (HTTP ${response.status}). 잠시 후 다시 시도해 주세요.`:`Kakao 좌표 검색 오류 (HTTP ${response.status}).`;
-      console.warn('Kakao geocoding failed:',response.status,item.name);return null;
-    }
-    const data=await response.json(),place=data.documents?.[0];if(!place)return null;
-    const point={lat:Number(place.y),lng:Number(place.x)};if(!Number.isFinite(point.lat)||!Number.isFinite(point.lng))return null;
-    await setCache(key,point);return point;
-  }catch(error){console.warn('Kakao geocoding failed:',item.name,error.message);return null;}
+  const key=`map:coordinates:v2:${[item.code,item.name,item.dong].join('|')}`,cached=await getCache(key);if(cached!==undefined)return cached;if(!KAKAO_REST_API_KEY)return null;if(mapGeocodeInflight.has(key))return mapGeocodeInflight.get(key);
+  const pending=(async()=>{const region=REGIONS.find(row=>row.code===item.code),query=[region?.sido,region?.sigungu,item.dong,item.name].filter(Boolean).join(' ');
+    try{const endpoint=new URL('https://dapi.kakao.com/v2/local/search/keyword.json');endpoint.searchParams.set('query',query);endpoint.searchParams.set('size','1');const response=await fetch(endpoint,{headers:{Authorization:`KakaoAK ${KAKAO_REST_API_KEY}`},signal:AbortSignal.timeout(6000)});
+      if(!response.ok){mapGeocodeFailure=response.status===401||response.status===403?`Kakao REST API 인증/권한 오류 (HTTP ${response.status}). Kakao 앱의 지도 API 사용 설정과 REST 키를 확인하세요.`:response.status===429?`Kakao REST API 일일 한도 초과 (HTTP ${response.status}). 잠시 후 다시 시도해 주세요.`:`Kakao 좌표 검색 오류 (HTTP ${response.status}).`;console.warn('Kakao geocoding failed:',response.status,item.name);return null;}
+      const data=await response.json(),place=data.documents?.[0];if(!place){await setCache(key,null);return null;}const point={lat:Number(place.y),lng:Number(place.x)};if(!Number.isFinite(point.lat)||!Number.isFinite(point.lng)){await setCache(key,null);return null;}await setCache(key,point);return point;
+    }catch(error){console.warn('Kakao geocoding failed:',item.name,error.message);return null;}finally{mapGeocodeInflight.delete(key);}})();mapGeocodeInflight.set(key,pending);return pending;
 }
 async function getMapConfig(res){return json(res,200,{mapKey:KAKAO_MAP_JS_KEY,enabled:Boolean(KAKAO_MAP_JS_KEY),geocodingEnabled:Boolean(KAKAO_REST_API_KEY)});}
+async function queryMapPoints(bounds,area='all'){
+  if(!SUPABASE_URL||!SUPABASE_KEY)return null;
+  const points=[];for(let offset=0;offset<50_000;offset+=1000){const endpoint=new URL(`/rest/v1/${MAP_TABLE}`,SUPABASE_URL);endpoint.searchParams.set('select','complex_id,region_code,sido,sigungu,dong,name,jibun,lat,lng,amount_manwon,trade_date,area');
+    const firstMonth=recentMonthRange(3)[0],startDate=`${firstMonth.slice(0,4)}-${firstMonth.slice(4)}-01`;let and=`lat.gte.${bounds.south},lat.lte.${bounds.north},lng.gte.${bounds.west},lng.lte.${bounds.east},trade_date.gte.${startDate}`;if(area==='59')and+=',area.gte.55,area.lt.65';if(area==='84')and+=',area.gte.80,area.lt.90';
+    endpoint.searchParams.set('and',`(${and})`);endpoint.searchParams.set('order','trade_date.desc');endpoint.searchParams.set('limit','1000');endpoint.searchParams.set('offset',String(offset));
+    const response=await fetch(endpoint,{headers:supabaseHeaders(),signal:AbortSignal.timeout(8000)});if(!response.ok)throw new Error(`지도 단지 캐시 조회 실패 (${response.status})`);const page=await response.json();points.push(...page);if(page.length<1000)break;
+  }return points;
+}
+function clusterMapPoints(points,zoom){
+  const latestByComplex=new Map();for(const row of points){const key=[row.region_code,row.name,row.dong].join('|'),previous=latestByComplex.get(key);if(!previous||row.trade_date>previous.trade_date)latestByComplex.set(key,row);}points=[...latestByComplex.values()];
+  if(zoom>=11)return points.map(row=>({...row,lat:Number(row.lat),lng:Number(row.lng),amountManwon:Number(row.amount_manwon)||0,date:row.trade_date,code:row.region_code}));
+  const level=zoom<7?'sigungu':'dong',groups=new Map();
+  for(const row of points){const key=level==='sigungu'?`${row.sido}|${row.sigungu}`:`${row.sido}|${row.sigungu}|${row.dong}`;let group=groups.get(key);if(!group){group={...row,lat:0,lng:0,count:0,amountManwon:0,amountCount:0,code:row.region_code,cluster:true,clusterLevel:level};groups.set(key,group);}group.lat+=Number(row.lat);group.lng+=Number(row.lng);group.count++;if(Number(row.amount_manwon)>0){group.amountManwon+=Number(row.amount_manwon);group.amountCount++;}}
+  return [...groups.values()].map(group=>({...group,lat:group.lat/group.count,lng:group.lng/group.count,amountManwon:group.amountCount?Math.round(group.amountManwon/group.amountCount):0,name:level==='sigungu'?group.sigungu:(group.dong||group.sigungu)}));
+}
 async function getMapPoints(res,url){
   mapGeocodeFailure='';
+  const params=url.searchParams;
+  const bounds={south:Number(params.get('south')),west:Number(params.get('west')),north:Number(params.get('north')),east:Number(params.get('east'))},zoom=Number(params.get('zoom'))||8;
+  if(Object.values(bounds).every(Number.isFinite)&&bounds.south<bounds.north&&bounds.west<bounds.east){
+    try{const rows=await queryMapPoints(bounds,params.get('area')||'all');if(rows?.length){const points=clusterMapPoints(rows,zoom);return json(res,200,{ready:true,points,total:rows.length,clustered:zoom<11,configured:Boolean(KAKAO_MAP_JS_KEY),geocodingConfigured:Boolean(KAKAO_REST_API_KEY)},'public, s-maxage=180, stale-while-revalidate=600');}}
+    catch(error){console.warn('Map bounds query failed:',error.message);return json(res,503,{error:'지도 단지 자료를 불러오지 못했습니다. Supabase 지도 테이블 설정을 확인해 주세요.'});}
+  }
   const snapshot=await getCache('rankings:weekly:v4')||await getStaleCache('rankings:weekly:v4')||await getCache('rankings:weekly:v3')||await getStaleCache('rankings:weekly:v3');
   if(!snapshot)return json(res,200,{ready:false,points:[],configured:Boolean(KAKAO_MAP_JS_KEY),geocodingConfigured:Boolean(KAKAO_REST_API_KEY),message:'지도 자료를 준비하고 있습니다.'});
   const candidates=mapCandidates(snapshot,{code:url.searchParams.get('code')||'',area:url.searchParams.get('area')||'all',band:url.searchParams.get('band')||'20down'});
@@ -691,7 +706,29 @@ async function getMapPoints(res,url){
   for(let i=0;i<candidates.length;i+=4){
     const batch=await Promise.all(candidates.slice(i,i+4).map(async item=>{const coordinate=await geocodeComplex(item);return coordinate?{...item,...coordinate}:null;}));points.push(...batch.filter(Boolean));
   }
-  return json(res,200,{ready:true,points,configured:Boolean(KAKAO_MAP_JS_KEY),geocodingConfigured:Boolean(KAKAO_REST_API_KEY),geocodeFailure:mapGeocodeFailure||undefined,generatedAt:snapshot.generatedAt},'public, s-maxage=3600, stale-while-revalidate=21600');
+  const visiblePoints=Object.values(bounds).every(Number.isFinite)?points.filter(point=>point.lat>=bounds.south&&point.lat<=bounds.north&&point.lng>=bounds.west&&point.lng<=bounds.east):points;
+  return json(res,200,{ready:true,points:visiblePoints,total:visiblePoints.length,configured:Boolean(KAKAO_MAP_JS_KEY),geocodingConfigured:Boolean(KAKAO_REST_API_KEY),geocodeFailure:mapGeocodeFailure||undefined,generatedAt:snapshot.generatedAt},'public, s-maxage=180, stale-while-revalidate=600');
+}
+async function refreshNationalMapCache(){
+  if(nationalMapRefresh)return nationalMapRefresh;
+  if(!KEY||!KAKAO_REST_API_KEY||!SUPABASE_URL||!SUPABASE_KEY)return null;
+  nationalMapRefresh=(async()=>{
+    console.log('National apartment map cache refresh started.');
+    const months=recentMonthRange(3),batchSize=25;let geocoded=0,failed=0,firstOffset=0;const previous=await getCache('map:national-refresh:v1'),recentRun=previous&&Date.now()-Date.parse(previous.updatedAt)<20*60*60_000;if(recentRun&&previous.processedRegions>=REGIONS.length){console.log('National map cache is already fresh:',previous.updatedAt);return previous;}if(recentRun&&previous.processedRegions>0)firstOffset=Math.floor(previous.processedRegions/batchSize)*batchSize;
+    for(let offset=firstOffset;offset<REGIONS.length;offset+=batchSize){
+      const regionBatch=REGIONS.slice(offset,offset+batchSize);
+      const datasets=await Promise.all(regionBatch.map(async region=>{try{const monthly=await Promise.all(months.map(month=>requestMonth(region.code,month)));const latest=new Map();for(const raw of monthly.flat()){const trade=normalize(raw,region);if(!trade.apartment||trade.canceled||!trade.amountManwon)continue;const areaGroup=Number.isFinite(trade.area)?String(Math.round(trade.area/5)*5):'na',key=[normalizedName(trade.apartment),normalizedName(trade.dong),areaGroup].join('|'),previous=latest.get(key);if(!previous||trade.date>previous.date)latest.set(key,trade);}return {region,latest};}catch(error){failed++;console.warn('National map transaction region failed:',region.code,error.message);return null;}}));
+      const records=[];
+      for(const data of datasets.filter(Boolean)){
+        const candidates=[...data.latest.values()].map(trade=>({region:data.region,name:trade.apartment,dong:trade.dong,jibun:trade.jibun,area:trade.area,amountManwon:trade.amountManwon,date:trade.date}));
+        for(let i=0;i<candidates.length;i+=8){const found=await Promise.all(candidates.slice(i,i+8).map(async item=>{const point=await geocodeComplex({code:item.region.code,name:item.name,dong:item.dong,jibun:item.jibun});const areaGroup=Number.isFinite(item.area)?String(Math.round(item.area/5)*5):'na';return point?{complex_id:[item.region.code,item.name,item.dong,areaGroup].join('|'),region_code:item.region.code,sido:item.region.sido,sigungu:item.region.sigungu,dong:item.dong,name:item.name,jibun:item.jibun,lat:point.lat,lng:point.lng,amount_manwon:item.amountManwon,trade_date:item.date,area:item.area}:null;}));records.push(...found.filter(Boolean));}
+      }
+      if(records.length){for(let i=0;i<records.length;i+=500){const batch=records.slice(i,i+500).map(row=>({...row,updated_at:new Date().toISOString()}));const response=await fetch(`${SUPABASE_URL}/rest/v1/${MAP_TABLE}`,{method:'POST',headers:supabaseHeaders({Prefer:'resolution=merge-duplicates,return=minimal'}),body:JSON.stringify(batch),signal:AbortSignal.timeout(15000)});if(!response.ok)throw new Error(`지도 단지 캐시 저장 실패 (${response.status}): ${await response.text()}`);geocoded+=Math.min(500,records.length-i);}}
+      await setCache('map:national-refresh:v1',{updatedAt:new Date().toISOString(),processedRegions:Math.min(offset+batchSize,REGIONS.length),totalRegions:REGIONS.length,geocoded,failed});
+      console.log(`National map cache progress: ${Math.min(offset+batchSize,REGIONS.length)}/${REGIONS.length} regions; ${geocoded} geocoded.`);
+    }
+    console.log('National apartment map cache refresh completed:',geocoded,'complexes; failed regions:',failed);return {geocoded,failed};
+  })().finally(()=>{nationalMapRefresh=null;});return nationalMapRefresh;
 }
 function refreshWeeklyRankings(){
   if(weeklyRankingRefresh)return weeklyRankingRefresh;
@@ -800,8 +837,9 @@ function msUntilKoreaMidnight(){
 function scheduleRailwayRankings(){
   if(!process.env.RAILWAY_SERVICE_ID){console.warn('Weekly ranking scheduler not started: RAILWAY_SERVICE_ID is missing.');return;}
   console.log('Weekly ranking scheduler enabled; refreshing at Korea midnight.');
-  const schedule=()=>setTimeout(()=>refreshWeeklyRankings().catch(error=>console.error('Scheduled weekly ranking refresh failed:',error.message)).finally(schedule),msUntilKoreaMidnight());
+  const schedule=()=>setTimeout(()=>Promise.allSettled([refreshWeeklyRankings(),refreshNationalMapCache()]).then(results=>{for(const result of results)if(result.status==='rejected')console.error('Scheduled cache refresh failed:',result.reason?.message||result.reason);}).finally(schedule),msUntilKoreaMidnight());
   getCache('rankings:weekly:v4').then(snapshot=>snapshot?null:refreshWeeklyRankings()).catch(error=>console.error('Initial weekly ranking refresh failed:',error.message)).finally(schedule);
+  if(SUPABASE_URL&&SUPABASE_KEY&&KEY&&KAKAO_REST_API_KEY)refreshNationalMapCache().catch(error=>console.error('Initial national map cache refresh failed:',error.message));
 }
 if(require.main===module)http.createServer(handleRequest).listen(PORT,'0.0.0.0',()=>{console.log(`아파트 실거래 조회 서비스가 0.0.0.0:${PORT}에서 실행 중입니다.`);scheduleRailwayRankings();});
 module.exports=handleRequest;

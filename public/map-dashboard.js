@@ -1,6 +1,6 @@
 (() => {
   const $ = selector => document.querySelector(selector);
-  let map = null, overlays = [], currentPoints = [], requestId = 0, activeView = 'map', selectedBand = '20down', selectedRegionSort = 'ratio';
+  let map = null, overlays = [], currentPoints = [], requestId = 0, activeView = 'map', selectedBand = '20down', selectedRegionSort = 'ratio', mapRefreshTimer = null, lastBoundsKey = '';
   const area = () => $('#mapAreaFilter')?.value || 'all';
   const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const money = value => Number(value) >= 10000 ? `${(Number(value)/10000).toFixed(1).replace(/\.0$/,'')}억` : `${Number(value||0).toLocaleString('ko-KR')}만원`;
@@ -22,6 +22,7 @@
   }
   function initMap() {
     map = new kakao.maps.Map($('#kakaoMap'), { center: new kakao.maps.LatLng(37.5665,126.978), level: 8 });
+    kakao.maps.event.addListener(map,'idle',()=>{clearTimeout(mapRefreshTimer);mapRefreshTimer=setTimeout(refreshHomuchMapPoints,180);});
     setMapStatus('대표 단지의 최근 실거래가를 표시합니다.');
   }
   async function start() {
@@ -79,24 +80,25 @@
     const bounds=new kakao.maps.LatLngBounds();
     points.forEach(item=>{
       const position=new kakao.maps.LatLng(item.lat,item.lng);bounds.extend(position);
-      const content=document.createElement('button');content.type='button';content.className='price-map-pin';content.setAttribute('aria-label',`${escape(item.name)} ${money(item.amountManwon)}`);content.textContent=money(item.amountManwon);content.addEventListener('click',()=>openPoint(item));
+      const content=document.createElement('button');content.type='button';content.className=item.cluster?'price-map-pin map-cluster-pin':'price-map-pin';content.setAttribute('aria-label',item.cluster?`${item.name} ${item.count}개 단지`:`${escape(item.name)} ${money(item.amountManwon)}`);content.textContent=item.cluster?`${item.name} · ${item.count}`:money(item.amountManwon);content.addEventListener('click',()=>{if(item.cluster){map.setLevel(Math.max(4,map.getLevel()-2),{anchor:position});map.panTo(position);}else openPoint(item);});
       const overlay=new kakao.maps.CustomOverlay({position,content,yAnchor:1});
       overlay.setMap(map);overlays.push(overlay);
     });
-    if(points.length)map.setBounds(bounds);
-    else if(!state.rankings?.ready)setMapMessage('주요 단지 가격을 불러오고 있어요.','집계된 이전 스냅샷이 준비되면 지도 핀이 나타납니다.');
+    if(!points.length&&!state.rankings?.ready)setMapMessage('주요 단지 가격을 불러오고 있어요.','집계된 이전 스냅샷이 준비되면 지도 핀이 나타납니다.');
     else if(geocodeFailure)setMapMessage(geocodeFailure,'Railway의 Kakao REST 키와 Kakao Developers 앱 권한을 확인해 주세요.');
     else if(!($('#mapStatus')?.textContent||'').includes('REST 키'))setMapMessage('표시할 단지 좌표가 없습니다.','Kakao REST 키와 지역별 거래 자료를 확인해 주세요.');
   }
   async function refreshHomuchMapPoints() {
     if(!map)return;
-    const id=++requestId,code=$('#sigungu')?.value||'',params=new URLSearchParams({area:area(),band:selectedBand});if(code)params.set('code',code);
+    const id=++requestId,code=$('#sigungu')?.value||'',params=new URLSearchParams({area:area(),band:selectedBand}),mapBounds=map.getBounds(),sw=mapBounds.getSouthWest(),ne=mapBounds.getNorthEast(),bounds={south:sw.getLat(),west:sw.getLng(),north:ne.getLat(),east:ne.getLng()},boundsKey=[bounds.south,bounds.west,bounds.north,bounds.east,map.getLevel(),area(),code].map(value=>Number.isFinite(Number(value))?Number(value).toFixed(3):value).join('|');
+    if(boundsKey===lastBoundsKey)return;lastBoundsKey=boundsKey;
+    params.set('south',bounds.south);params.set('west',bounds.west);params.set('north',bounds.north);params.set('east',bounds.east);params.set('zoom',String(map.getLevel()));if(code)params.set('code',code);
     setMapStatus('단지 좌표를 확인하고 있습니다.');
     try{const response=await fetch(`/api/map-points?${params}`,{headers:{Accept:'application/json'}}),data=await parseApiJson(response,'지도 좌표');if(id!==requestId)return;
       if(!response.ok)throw new Error(data.error||`지도 좌표 조회에 실패했습니다 (HTTP ${response.status}).`);
       if(!data.configured){setMapMessage('Kakao JavaScript 키가 필요합니다.','Railway 변수 KAKAO_MAP_JS_KEY 및 homuch.com 등록을 확인하세요.');return;}
       if(!data.geocodingConfigured){setMapMessage('지도는 준비됐지만 Kakao REST 키가 필요합니다.','Railway 변수 KAKAO_REST_API_KEY를 등록하면 조회 좌표를 Supabase 캐시에 저장합니다.');return;}
-      drawPoints(data.points||[],data.geocodeFailure||'');setMapStatus(data.points?.length?`${data.points.length}개 단지 · 좌표 캐시 재사용`:data.geocodeFailure||'표시 가능한 핀 없음');
+      drawPoints(data.points||[],data.geocodeFailure||'');setMapStatus(data.points?.length?`${data.total||data.points.length}개 단지${data.clustered?' · 확대하면 개별 단지 표시':''}`:data.geocodeFailure||'이 지도 영역에 최근 거래가 있는 단지가 없습니다.');
     }catch(error){if(id===requestId)setMapStatus(error.message||'단지 좌표 조회에 실패했습니다.');}
   }
   function openPoint(item) {
