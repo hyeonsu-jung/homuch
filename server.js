@@ -800,6 +800,8 @@ function json(res,status,body,cacheControl='no-store') { res.writeHead(status,{'
 async function handleRequest(req,res) {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   if(req.method==='GET'&&url.pathname==='/')return serveHome(res);
+  // 약관·개인정보 페이지는 확장자 없는 주소(/terms, /privacy)로 통일합니다.
+  if(req.method==='GET'&&(url.pathname==='/privacy.html'||url.pathname==='/terms.html')){res.writeHead(301,{Location:url.pathname.replace(/\.html$/,'')+url.search,'Cache-Control':'public, max-age=86400'});return res.end();}
   if(req.method==='GET'&&(url.pathname==='/privacy'||url.pathname==='/privacy/'))return sendFile(res,path.join(ROOT,'public','privacy.html'));
   if(req.method==='GET'&&(url.pathname==='/terms'||url.pathname==='/terms/'))return sendFile(res,path.join(ROOT,'public','terms.html'));
   if(req.method==='GET'&&url.pathname==='/health')return json(res,200,{status:'ok'});
