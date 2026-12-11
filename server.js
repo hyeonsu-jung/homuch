@@ -165,12 +165,15 @@ async function paceUpstreamStart(){
     lastUpstreamAt=Date.now();
   } finally {release();}
 }
+// timeoutMs는 대기열을 통과해 실제로 요청을 보내는 시점부터 계산합니다.
+// (대기 중에 타이머가 흐르면 전국 집계처럼 호출이 몰릴 때 뒤쪽 요청이 보내기도 전에 시간 초과됩니다.)
 async function upstreamFetch(url,options,bucket,budget) {
   await acquireUpstreamSlot();
   try {
     await reserveDailyCall(bucket,budget);
     await paceUpstreamStart();
-    return await fetch(url,options);
+    const {timeoutMs,...rest}=options||{};
+    return await fetch(url,timeoutMs?{...rest,signal:AbortSignal.timeout(timeoutMs)}:rest);
   } finally {releaseUpstreamSlot();}
 }
 
@@ -297,7 +300,7 @@ async function requestMonth(code, month) {
     url.searchParams.set('DEAL_YMD', month);
     url.searchParams.set('pageNo', String(pageNo));
     url.searchParams.set('numOfRows', '1000');
-    const response = await upstreamFetch(url, { signal: AbortSignal.timeout(20000), headers: { Accept: 'application/xml,text/xml' } },'molit',TX_DAILY_BUDGET);
+    const response = await upstreamFetch(url, { timeoutMs: 20000, headers: { Accept: 'application/xml,text/xml' } },'molit',TX_DAILY_BUDGET);
     if (!response.ok) throw new Error(`국토교통부 API에 연결하지 못했습니다 (HTTP ${response.status}).`);
     const xml = await response.text();
     if (!/<(?:\w+:)?response\b/i.test(xml)) throw new Error('API가 XML 응답을 반환하지 않았습니다. 인증키와 호출 주소를 확인하세요.');
@@ -321,7 +324,7 @@ async function requestRentMonth(code,month) {
       url.searchParams.set('DEAL_YMD',month);
       url.searchParams.set('pageNo',String(pageNo));
       url.searchParams.set('numOfRows','1000');
-      const response=await upstreamFetch(url,{signal:AbortSignal.timeout(20000),headers:{Accept:'application/xml,text/xml'}},'rent',RENT_DAILY_BUDGET);
+      const response=await upstreamFetch(url,{timeoutMs:20000,headers:{Accept:'application/xml,text/xml'}},'rent',RENT_DAILY_BUDGET);
       if(!response.ok)throw new Error(`국토교통부 전월세 API에 연결하지 못했습니다 (HTTP ${response.status}).`);
       const xml=await response.text();
       if(!/<(?:\w+:)?response\b/i.test(xml))throw new Error('전월세 API 응답 형식이 올바르지 않습니다. 활용 신청과 인증키를 확인하세요.');
@@ -344,7 +347,7 @@ async function requestAptXml(endpoint, params) {
   const url = new URL(endpoint);
   url.searchParams.set('serviceKey', APT_INFO_KEY);
   for (const [key,value] of Object.entries(params)) url.searchParams.set(key,String(value));
-  const response = await upstreamFetch(url,{signal:AbortSignal.timeout(20000),headers:{Accept:'application/xml,text/xml'}},'kapt',KAPT_DAILY_BUDGET);
+  const response = await upstreamFetch(url,{timeoutMs:20000,headers:{Accept:'application/xml,text/xml'}},'kapt',KAPT_DAILY_BUDGET);
   const payload = await response.text();
   if (response.status === 403 || /SERVICE_KEY_IS_NOT_REGISTERED_ERROR|등록되지 않은 서비스키/i.test(payload)) {
     const error = new Error('세대수 조회를 위해 공공데이터포털에서 공동주택 단지 목록 및 기본 정보 API 활용 신청이 필요합니다.');
@@ -499,12 +502,25 @@ async function getSeoPage(req,res,url){
 }
 const RANKING_REGION_CODES=['11170','11200','11440','11650','11680','11710','26350','28185','30200','41135','41290'];
 function normalizeComplexSearch(value){return String(value||'').normalize('NFKC').toLocaleLowerCase('ko').replace(/[\s\p{P}\p{S}\p{Cf}]/gu,'');}
+// 주간 집계용: 한 지역·월 호출이 실패해도 전체 집계를 버리지 않고, 예전에 받아 둔 자료(만료 캐시)로 대신합니다.
+async function requestMonthForRanking(code,month,stats){
+  try{return await requestMonth(code,month);}
+  catch(error){
+    stats.failed++;stats.lastError=error.message;
+    const stale=await getStaleCache(`transactions:${code}:${month}`);
+    if(Array.isArray(stale)){stats.stale++;return stale;}
+    stats.missing++;return [];
+  }
+}
 async function buildWeeklyRankings(){
+  const fetchStats={failed:0,stale:0,missing:0,lastError:''},extraStats={failed:0,stale:0,missing:0,lastError:''};
   const regions=REGIONS.filter(region=>RANKING_REGION_CODES.includes(region.code)),months=recentMonthRange(6),since=new Date(Date.now()-7*86400_000).toISOString().slice(0,10);
   const datasets=await Promise.all(regions.map(async region=>{
-    const pages=await Promise.all(months.map(month=>requestMonth(region.code,month)));
+    const pages=await Promise.all(months.map(month=>requestMonthForRanking(region.code,month,fetchStats)));
     return {region,items:pages.flat().map(row=>normalize(row,region)).filter(item=>!item.canceled&&Number.isFinite(item.amountManwon)&&Number.isFinite(item.area)&&item.area>0)};
   }));
+  // 핵심 랭킹 지역 자료가 절반 넘게 비면 잘못된 순위가 나오므로 이번 집계는 포기하고 이전 집계를 유지합니다.
+  if(fetchStats.missing>regions.length*months.length/2)throw new Error(`랭킹 원자료 부족: ${fetchStats.missing}/${regions.length*months.length}개월 (${fetchStats.lastError})`);
   const areaGroups=new Map(),volumes=new Map();
   for(const {region,items} of datasets)for(const item of items){
     const complexKeyValue=[region.code,item.apartment,item.dong,item.jibun].join('|'),areaKey=`${complexKeyValue}|${item.area.toFixed(2)}`;
@@ -553,11 +569,11 @@ async function buildWeeklyRankings(){
   const extraPopularRegions=REGIONS.filter(region=>!rankedRegionCodes.has(region.code));
   console.log(`Nationwide 84sqm popularity refresh started: ${extraPopularRegions.length} additional regions; ${monthSince.length} months.`);
   const extraPopularDatasets=await Promise.all(extraPopularRegions.map(async region=>{
-    const pages=await Promise.all(monthSince.map(month=>requestMonth(region.code,month.replace('-',''))));
+    const pages=await Promise.all(monthSince.map(month=>requestMonthForRanking(region.code,month.replace('-',''),extraStats)));
     const items=pages.flat().map(row=>normalize(row,region)).filter(item=>!item.canceled&&item.apartment&&Number.isFinite(item.amountManwon)&&Number.isFinite(item.area)&&item.area>0);
     return {region,items};
   }));
-  console.log(`Nationwide 84sqm popularity source loaded: ${rankedRegionCodes.size+extraPopularDatasets.length}/${REGIONS.length} regions.`);
+  console.log(`Nationwide 84sqm popularity source loaded: ${rankedRegionCodes.size+extraPopularDatasets.length}/${REGIONS.length} regions. ranking fetch: ${JSON.stringify(fetchStats)}, extra fetch: ${JSON.stringify(extraStats)}`);
   const popularDatasets=[...datasets,...extraPopularDatasets];
   // 단지별로 최근 3개월 84㎡대 거래를 모은 뒤, 가장 최근 거래가로 하나의 가격 구간에만 넣습니다(구간은 서로 겹치지 않음).
   for(const {region,items} of popularDatasets){

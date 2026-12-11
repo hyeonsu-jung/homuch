@@ -177,3 +177,10 @@ th .term-help::after{bottom:auto;top:calc(100% + 8px)}
   .map-popup-cta{min-height:42px}
   .complex-pin{max-width:104px}
 }
+
+/* 브랜드 로고(네이비 #001E3D + 오렌지 #FF4B00): 아이콘 배경·단색 채우기를 없애고 SVG 자체 색을 씁니다. */
+.brand-icon,.brand-icon.small{background:transparent!important;border-radius:0!important}
+.brand-icon svg{fill:initial}
+.brand .brand-copy strong,.footer-brand strong{color:#001E3D}
+.brand-copy small{color:#001E3D;letter-spacing:.6px}
+.brand-copy small em{font-style:normal;color:#FF4B00}
