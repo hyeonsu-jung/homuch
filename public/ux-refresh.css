@@ -233,3 +233,14 @@ th .term-help::after{bottom:auto;top:calc(100% + 8px)}
 /* SSR 시세 요약 문장·같은 동 단지 링크 */
 .seo-narrative,.seo-neighbors{margin:16px 0 0}
 .seo-narrative p{margin:6px 0 0;color:#3f3d38;font-size:14px;line-height:1.75;overflow-wrap:anywhere}
+/* 지역 바로가기·경로 표시 */
+.region-directory{margin:18px 0 6px;padding-top:16px;border-top:1px solid #ece7df}
+.region-directory h2{margin:0 0 8px;color:#3f3d38;font-size:13px;font-weight:700}
+.region-directory details{border-bottom:1px solid #f1ede6}
+.region-directory summary{padding:9px 2px;color:#57544c;font-size:13px;font-weight:600;cursor:pointer}
+.region-directory ul{display:flex;flex-wrap:wrap;gap:6px 14px;margin:0;padding:0 2px 12px;list-style:none}
+.region-directory a{color:#6b6a65;font-size:12px;text-decoration:none}
+.region-directory a:hover,.region-directory a[aria-current]{color:#c04a28;text-decoration:underline}
+.seo-breadcrumb{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0 0 10px;color:#8a867d;font-size:12px}
+.seo-breadcrumb a{color:#6b6a65;text-decoration:none}.seo-breadcrumb a:hover{text-decoration:underline}
+.seo-breadcrumb [aria-current]{color:#3f3d38;font-weight:600}
