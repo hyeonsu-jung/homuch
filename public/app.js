@@ -83,7 +83,7 @@ async function init() {
   $('#favoriteToggle').addEventListener('click',toggleFavorite);
   $('#savedSection').addEventListener('click',handleSavedClick);
   $('#rankingPanel').addEventListener('click',event=>{const button=event.target.closest('[data-ranking]');if(button)setRankingCategory(button.dataset.ranking);});
-  $('#rankingList').addEventListener('click',event=>{const button=event.target.closest('[data-ranking-complex]');if(button){state.selectedRankingKey=button.dataset.rankingKey;renderRankings();}});
+  $('#rankingList').addEventListener('click',event=>{const button=event.target.closest('[data-ranking-complex]');if(button){state.selectedRankingKey=button.dataset.rankingKey;state.rankingUserPick=true;renderRankings();state.rankingUserPick=false;}});
   $('#previewSave').addEventListener('click',toggleRankingFavorite);
   $('#previewOpenDetails').addEventListener('click',openRankingDetails);
   $('#tableBody').addEventListener('click',handleBuyerCostClick);$('#tableCards').addEventListener('click',handleBuyerCostClick);
@@ -318,7 +318,7 @@ function renderRankingPreview(item,category='high'){
   save.disabled=false;save.classList.toggle('is-saved',favorite);save.textContent=favorite?'★ 저장됨':'☆ 저장';details.disabled=false;
   $('#previewTradeCount').textContent=`${item.series?.reduce((sum,row)=>sum+row.count,0)||0}건 거래 · 전용 ${item.area?item.area.toFixed(2)+'㎡':'면적 전체'}`;
   renderRankingChart(item.series||[]);
-  if(window.highlightHomuchMapComplex)window.highlightHomuchMapComplex(item);
+  if(window.highlightHomuchMapComplex)window.highlightHomuchMapComplex(item,{user:Boolean(state.rankingUserPick)});
 }
 function renderRankingChart(series){
   const host=$('#previewChart'),points=series.map((row,index)=>({...row,index})).filter(row=>Number.isFinite(row.average));

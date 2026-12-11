@@ -4,6 +4,9 @@
   const area = () => $('#mapAreaFilter')?.value || 'all';
   const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const money = value => Number(value) >= 10000 ? `${(Number(value)/10000).toFixed(1).replace(/\.0$/,'')}억` : `${Number(value||0).toLocaleString('ko-KR')}만원`;
+  const priceLabel = value => { const v=Math.round(Number(value)||0); if(v<=0)return '—'; if(v<10000)return `${v.toLocaleString('ko-KR')}만`; const eok=Math.floor(v/10000),rest=v%10000; return `${eok}억${rest?` ${rest.toLocaleString('ko-KR')}`:''}`; };
+  const shortDate = value => value?String(value).slice(5).replace('-','.'):'';
+  let popupOverlay=null,selectedPointId='';
   const formatCount = value => Number(value||0).toLocaleString('ko-KR');
   // 값이 있는 항목만 보여줍니다(둘 다 없으면 빈 문자열 → 줄 자체를 숨김).
   const basicDetails = (year, homes) => [Number(year)>0?`준공 ${year}년`:'', Number(homes)>0?`${Number(homes).toLocaleString('ko-KR')}세대`:''].filter(Boolean).join(' · ');
@@ -28,6 +31,7 @@
     map = new kakao.maps.Map($('#kakaoMap'), { center: new kakao.maps.LatLng(37.5665,126.978), level: 8 });
     map.addControl(new kakao.maps.ZoomControl(), kakao.maps.ControlPosition.RIGHT);
     setupWheelGuard();
+    kakao.maps.event.addListener(map,'click',closePopup);
     kakao.maps.event.addListener(map,'idle',()=>{clearTimeout(mapRefreshTimer);mapRefreshTimer=setTimeout(refreshHomuchMapPoints,180);});
     setMapStatus('단지별 최근 실거래가를 표시합니다.');
   }
@@ -73,7 +77,7 @@
       $('#searchForm').requestSubmit();
     });
     $('#popularList')?.addEventListener('click', event => { const button=event.target.closest('[data-map-point]'); if(button){const rows=state.rankings?.curation?.popular84?.[selectedBand]||[];openPoint(rows.find(item=>pointId(item)===button.dataset.mapPoint));} });
-    $('#mapList')?.addEventListener('click', event => { const button=event.target.closest('[data-map-index]'); if(button) openPoint(currentPoints[Number(button.dataset.mapIndex)]); });
+    $('#mapList')?.addEventListener('click', event => { const button=event.target.closest('[data-map-index]'); if(button){const item=currentPoints[Number(button.dataset.mapIndex)];document.querySelector('[data-map-view="map"]')?.click();setTimeout(()=>openPoint(item),60);} });
     $('#savedSection')?.addEventListener('click', event => { if(event.target.closest('[data-saved-example]')){$('#complexLookupBox').scrollIntoView({behavior:'smooth',block:'center'});setTimeout(()=>$('#complexLookup').focus({preventScroll:true}),300);} });
     try {
       const response = await fetch('/api/map-config',{headers:{Accept:'application/json'}}), config = await response.json();
@@ -109,8 +113,11 @@
     const bounds=new kakao.maps.LatLngBounds();
     points.forEach(item=>{
       const position=new kakao.maps.LatLng(item.lat,item.lng);bounds.extend(position);
-      const content=document.createElement('button');content.type='button';content.className=item.cluster?'price-map-pin map-cluster-pin':'price-map-pin';content.setAttribute('aria-label',item.cluster?`${item.name} ${item.count}개 단지`:`${escape(item.name)} ${money(item.amountManwon)}`);if(item.cluster)content.innerHTML=`<span>${escape(item.name)}</span><b>${formatCount(item.count)}</b>`;else content.textContent=money(item.amountManwon);content.addEventListener('click',()=>{if(item.cluster){map.setLevel(item.clusterLevel==='sigungu'?9:6,{anchor:position});map.panTo(position);}else openPoint(item);});
-      const overlay=new kakao.maps.CustomOverlay({position,content,yAnchor:1});
+      const content=document.createElement('button');content.type='button';
+      if(item.cluster){content.className='price-map-pin map-cluster-pin';content.setAttribute('aria-label',`${item.name} ${item.count}개 단지`);content.innerHTML=`<span>${escape(item.name)}</span><b>${formatCount(item.count)}</b>`;}
+      else{content.className=`complex-pin${pointId(item)===selectedPointId?' is-selected':''}`;content.dataset.pointId=pointId(item);content.setAttribute('aria-label',`${item.name} 최근 거래 ${priceLabel(item.amountManwon)}`);content.innerHTML=`<span class="complex-pin-name">${escape(item.name)}</span><span class="complex-pin-price">${escape(priceLabel(item.amountManwon))}</span>`;}
+      content.addEventListener('click',()=>{if(item.cluster){map.setLevel(item.clusterLevel==='sigungu'?9:6,{anchor:position});map.panTo(position);}else openPoint(item);});
+      const overlay=new kakao.maps.CustomOverlay({position,content,yAnchor:1,clickable:true,zIndex:item.cluster?2:pointId(item)===selectedPointId?40:3});
       overlay.setMap(map);overlays.push(overlay);
     });
     if(geocodeFailure)console.warn('[homuch] 지도 좌표 변환 실패:',geocodeFailure);
@@ -133,26 +140,66 @@
   }
   function openPoint(item) {
     if(!item)return;
-    showSelectedCard(item);
-    loadMapComplexDetails(item);
+    focusPointOrCard(item);
     $('#previewTitle').textContent=item.name;$('#previewLocation').textContent=[item.sido,item.sigungu,item.dong].filter(Boolean).join(' ');$('#previewPrice').textContent=money(item.amountManwon);$('#previewChange').textContent='최근 실거래가';$('#previewSave').disabled=false;
     if(item.series)renderRankingChart(item.series);
-    const point=currentPoints.find(row=>pointId(row)===pointId(item));if(point&&map)map.panTo(new kakao.maps.LatLng(point.lat,point.lng));
+  }
+  function focusPointOrCard(item){
+    const point=currentPoints.find(row=>!row.cluster&&pointId(row)===pointId(item));
+    if(point&&map){$('#mapSelectedCard').classList.add('hidden');openPopup(point);return;}
+    closePopup();showSelectedCard(item);loadMapComplexDetails(item);
+  }
+  function markSelectedPin(id){
+    selectedPointId=id;
+    overlays.forEach(overlay=>{const node=overlay.getContent();if(node?.dataset?.pointId){const on=node.dataset.pointId===id;node.classList.toggle('is-selected',on);overlay.setZIndex(on?40:3);}});
+  }
+  function closePopup(){if(popupOverlay){popupOverlay.setMap(null);popupOverlay=null;}markSelectedPin('');}
+  // 핀 바로 위에 단지 요약 팝업을 띄웁니다(하단 카드 대신 지도 안에서 정보 확인).
+  function openPopup(item){
+    if(!map||!item)return;
+    if(popupOverlay)popupOverlay.setMap(null);
+    const position=new kakao.maps.LatLng(item.lat,item.lng),id=pointId(item);
+    const favorite=state.favorites.some(saved=>savedId(saved)===savedId(item));
+    const wrap=document.createElement('div');wrap.className='map-popup-wrap';
+    const high=Number(item.maxAmountManwon)>0?item.maxAmountManwon:item.amountManwon;
+    wrap.innerHTML=`<div class="map-popup" role="dialog" aria-label="${escape(item.name)} 단지 정보"><div class="map-popup-head"><strong>${escape(item.name)}</strong><button type="button" class="map-popup-icon" data-popup-save aria-pressed="${favorite}" aria-label="관심 단지 ${favorite?'해제':'등록'}">${favorite?'★':'☆'}</button><button type="button" class="map-popup-icon" data-popup-close aria-label="닫기">×</button></div><p class="map-popup-loc">${escape([item.sigungu,item.dong].filter(Boolean).join(' '))}</p><dl><div><dt>준공년도</dt><dd data-popup-build>확인 중</dd></div><div><dt>세대수</dt><dd data-popup-homes>확인 중</dd></div><div><dt>최근 3개월 최고가</dt><dd>${escape(priceLabel(high))}</dd></div><div><dt>최근 거래</dt><dd>${escape(priceLabel(item.amountManwon))}${item.date?` <small>${escape(shortDate(item.date))}</small>`:''}</dd></div></dl><button type="button" class="map-popup-cta" data-popup-open>단지 상세보기</button></div>`;
+    ['mousedown','touchstart','pointerdown','dblclick','wheel'].forEach(type=>wrap.addEventListener(type,event=>event.stopPropagation(),{passive:true}));
+    wrap.querySelector('[data-popup-close]').addEventListener('click',closePopup);
+    wrap.querySelector('[data-popup-open]').addEventListener('click',()=>visitRankedComplex(item.code,item.name,item.dong,item.jibun));
+    wrap.querySelector('[data-popup-save]').addEventListener('click',event=>{
+      const record={code:item.code,sido:item.sido,sigungu:item.sigungu,name:item.name,dong:item.dong,jibun:item.jibun,lastSeenDate:item.date||'',lastSeenTradeIds:[],newCount:0,savedAt:new Date().toISOString()},sid=savedId(record),existing=state.favorites.some(saved=>savedId(saved)===sid);
+      state.favorites=existing?state.favorites.filter(saved=>savedId(saved)!==sid):[{...record},...state.favorites].slice(0,20);persistSavedCollections();renderSavedCollections();
+      const button=event.currentTarget;button.textContent=existing?'☆':'★';button.setAttribute('aria-pressed',String(!existing));button.setAttribute('aria-label',`관심 단지 ${existing?'등록':'해제'}`);
+    });
+    popupOverlay=new kakao.maps.CustomOverlay({position,content:wrap,yAnchor:1,zIndex:60,clickable:true});
+    popupOverlay.setMap(map);markSelectedPin(id);
+    // 팝업이 지도 위쪽에서 잘리지 않도록 핀을 화면 중앙보다 아래에 오도록 이동합니다.
+    const projection=map.getProjection(),pinPoint=projection.containerPointFromCoords(position),height=$('#kakaoMap').clientHeight||480;
+    const target=projection.coordsFromContainerPoint(new kakao.maps.Point(pinPoint.x,pinPoint.y-Math.min(140,height*.28)));
+    map.panTo(target);
+    fetchComplexDetails(item).then(data=>{if(!wrap.isConnected)return;wrap.querySelector('[data-popup-build]').textContent=Number(data.buildYear)>0?`${data.buildYear}년`:'정보 없음';wrap.querySelector('[data-popup-homes]').textContent=Number(data.households)>0?`${Number(data.households).toLocaleString('ko-KR')}세대`:'정보 없음';});
+  }
+  const detailsCache=new Map();
+  function fetchComplexDetails(item){
+    const key=pointId(item);if(detailsCache.has(key))return detailsCache.get(key);
+    const params=new URLSearchParams({code:item.code||item.region_code||'',name:item.name||'',dong:item.dong||'',jibun:item.jibun||'',buildYear:item.build_year||item.buildYear||''});
+    const promise=fetch(`/api/map-complex?${params}`,{headers:{Accept:'application/json'}}).then(response=>parseApiJson(response,'단지 기본정보')).catch(()=>({buildYear:item.build_year||item.buildYear||null,households:null}));
+    detailsCache.set(key,promise);return promise;
   }
   function showSelectedCard(item){
     if(!item)return;
-    $('#mapSelectedCard').classList.remove('hidden');$('#mapSelectedCard').innerHTML=`<strong>${escape(item.name)} <small>· ${escape(item.dong||item.sigungu)}</small></strong><span>${escape(item.sido)} ${escape(item.sigungu)} · ${item.area?`${Number(item.area).toFixed(1)}㎡ · `:''}${money(item.amountManwon)} · 최근 ${escape(item.date||'')}</span><span class="map-basic-details" aria-live="polite">준공연도·세대수 확인 중</span><div><button type="button" data-map-save>☆ 관심 단지 등록</button><button type="button" data-map-open-details>거래 상세·차트 보기 ↗</button></div>`;
+    $('#mapSelectedCard').classList.remove('hidden');$('#mapSelectedCard').innerHTML=`<button type="button" class="map-selected-close" data-map-close aria-label="닫기">×</button><strong>${escape(item.name)} <small>· ${escape(item.dong||item.sigungu)}</small></strong><span>${escape(item.sido)} ${escape(item.sigungu)} · ${item.area?`${Number(item.area).toFixed(1)}㎡ · `:''}${priceLabel(item.amountManwon)} · 최근 ${escape(item.date||'')}</span><span class="map-basic-details" aria-live="polite">준공연도·세대수 확인 중</span><div><button type="button" data-map-save>☆ 관심 단지 등록</button><button type="button" data-map-open-details>거래 상세·차트 보기 ↗</button></div>`;
     $('#mapSelectedCard [data-map-save]').addEventListener('click',()=>{
       const record={code:item.code,sido:item.sido,sigungu:item.sigungu,name:item.name,dong:item.dong,jibun:item.jibun,lastSeenDate:item.date||'',lastSeenTradeIds:[],newCount:0,savedAt:new Date().toISOString()},id=savedId(record),existing=state.favorites.some(saved=>savedId(saved)===id);
       state.favorites=existing?state.favorites.filter(saved=>savedId(saved)!==id):[{...record},...state.favorites].slice(0,20);persistSavedCollections();renderSavedCollections();
     });
+    $('#mapSelectedCard [data-map-close]').addEventListener('click',()=>$('#mapSelectedCard').classList.add('hidden'));
     $('#mapSelectedCard [data-map-open-details]').addEventListener('click',()=>visitRankedComplex(item.code,item.name,item.dong,item.jibun));
   }
   let detailsRequestId=0;
   async function loadMapComplexDetails(item){
-    const id=++detailsRequestId,params=new URLSearchParams({code:item.code||item.region_code||'',name:item.name||'',dong:item.dong||'',jibun:item.jibun||'',buildYear:item.build_year||item.buildYear||''});
-    try{const response=await fetch(`/api/map-complex?${params}`,{headers:{Accept:'application/json'}}),data=await parseApiJson(response,'단지 기본정보');if(id!==detailsRequestId)return;const target=$('#mapSelectedCard .map-basic-details');if(!target)return;target.textContent=basicDetails(data.buildYear,data.households);}
-    catch{if(id===detailsRequestId){const target=$('#mapSelectedCard .map-basic-details');if(target)target.textContent=basicDetails(item.build_year||item.buildYear,null);}}
+    const id=++detailsRequestId,data=await fetchComplexDetails(item);if(id!==detailsRequestId)return;
+    const target=$('#mapSelectedCard .map-basic-details');if(target)target.textContent=basicDetails(data.buildYear,data.households);
   }
   function handleViewToggle(event) {
     const button=event.target.closest('[data-map-view]');if(!button)return;
@@ -161,7 +208,7 @@
     if(activeView==='map'&&map)map.relayout();
   }
   window.renderHomuchMapCurations=(data)=>{renderDistricts(data);renderPopular(data);const select=$('#popularSido');if(select&&select.options.length<=1&&state.regions?.length){[...new Set(state.regions.map(item=>item.sido))].sort().forEach(sido=>select.add(new Option(sido,sido)));}if(data?.ready)refreshHomuchMapPoints();};
-  window.highlightHomuchMapComplex=(item)=>{showSelectedCard(item);loadMapComplexDetails(item);const point=currentPoints.find(row=>pointId(row)===pointId(item));if(point&&map)map.panTo(new kakao.maps.LatLng(point.lat,point.lng));};
+  window.highlightHomuchMapComplex=(item,{user=false}={})=>{if(user)focusPointOrCard(item);};
   window.refreshHomuchMapPoints=refreshHomuchMapPoints;
   window.focusHomuchMapRegion=focusRegion;
   start();

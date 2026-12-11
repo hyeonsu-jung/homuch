@@ -143,3 +143,37 @@ th .term-help{width:16px;height:16px;font-size:10px}
 }
 th .term-help::after{bottom:auto;top:calc(100% + 8px)}
 .map-basic-details:empty{display:none}
+
+/* ── 지도 핀: 단지명 + 가격 ─────────────────────────────────────────────── */
+.complex-pin{position:relative;display:flex;flex-direction:column;align-items:stretch;min-width:74px;max-width:120px;margin-bottom:8px;padding:0;border:1px solid #d95d39;border-radius:7px;background:#fff;box-shadow:0 3px 10px rgba(26,26,25,.18);font-family:inherit;cursor:pointer;overflow:visible;transition:transform .12s}
+.complex-pin::after{content:'';position:absolute;left:50%;bottom:-7px;width:10px;height:10px;transform:translateX(-50%) rotate(45deg);background:#d95d39;border-radius:0 0 2px 0}
+.complex-pin-name{display:block;padding:4px 8px 3px;overflow:hidden;color:#1a1a19;font-size:11px;font-weight:650;line-height:1.3;text-align:center;text-overflow:ellipsis;white-space:nowrap}
+.complex-pin-price{position:relative;z-index:1;display:block;padding:3px 8px 4px;border-radius:0 0 6px 6px;background:#d95d39;color:#fff;font-size:12px;font-weight:700;line-height:1.3;text-align:center;white-space:nowrap;font-variant-numeric:tabular-nums}
+.complex-pin:hover{transform:translateY(-2px)}
+.complex-pin.is-selected{border-color:#1a1a19;transform:translateY(-2px) scale(1.04)}
+.complex-pin.is-selected .complex-pin-price,.complex-pin.is-selected::after{background:#1a1a19}
+
+/* ── 핀 위 단지 팝업 ────────────────────────────────────────────────────── */
+.map-popup-wrap{padding-bottom:64px;pointer-events:none}
+.map-popup{position:relative;width:236px;padding:14px 14px 12px;border-radius:12px;background:#1f1f1d;color:#fff;box-shadow:0 12px 32px rgba(0,0,0,.28);pointer-events:auto;font-family:inherit;white-space:normal}
+.map-popup::after{content:'';position:absolute;left:50%;bottom:-6px;width:12px;height:12px;transform:translateX(-50%) rotate(45deg);background:#1f1f1d}
+.map-popup-head{display:flex;align-items:flex-start;gap:4px}
+.map-popup-head strong{flex:1;min-width:0;font-size:15px;line-height:1.35;word-break:keep-all}
+.map-popup-icon{flex:none;width:28px;height:28px;margin:-4px -4px 0 0;border:0;border-radius:50%;background:transparent;color:#c9c7c1;font:inherit;font-size:18px;line-height:1;cursor:pointer}
+.map-popup-icon:hover{background:rgba(255,255,255,.1);color:#fff}
+.map-popup-icon[data-popup-save][aria-pressed=true]{color:#f2b544}
+.map-popup-loc{margin:2px 0 10px;color:#a9a69f;font-size:12px}
+.map-popup dl{display:grid;gap:7px;margin:0 0 12px}
+.map-popup dl>div{display:flex;justify-content:space-between;gap:10px;font-size:13px}
+.map-popup dt{color:#c9c7c1}
+.map-popup dd{margin:0;font-weight:600;text-align:right;font-variant-numeric:tabular-nums}
+.map-popup dd small{color:#a9a69f;font-size:11px;font-weight:400}
+.map-popup-cta{width:100%;min-height:38px;border:0;border-radius:8px;background:#d95d39;color:#fff;font:inherit;font-size:13px;font-weight:650;cursor:pointer}
+.map-popup-cta:hover{background:#c04a28}
+.map-selected-card{position:relative}
+.map-selected-close{position:absolute;top:6px;right:8px;width:30px;height:30px;border:0;border-radius:50%;background:transparent;color:#8a817b;font-size:18px;cursor:pointer}
+@media(max-width:680px){
+  .map-popup{width:min(236px,calc(100vw - 80px))}
+  .map-popup-cta{min-height:42px}
+  .complex-pin{max-width:104px}
+}

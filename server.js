@@ -702,7 +702,7 @@ async function queryMapPoints(bounds,area='all'){
   }return points;
 }
 function clusterMapPoints(points,zoom){
-  const latestByComplex=new Map();for(const row of points){const key=[row.region_code,row.name,row.dong].join('|'),previous=latestByComplex.get(key);if(!previous||row.trade_date>previous.trade_date)latestByComplex.set(key,row);}points=[...latestByComplex.values()];
+  const latestByComplex=new Map(),statsByComplex=new Map();for(const row of points){const key=[row.region_code,row.name,row.dong].join('|'),previous=latestByComplex.get(key);if(!previous||row.trade_date>previous.trade_date)latestByComplex.set(key,row);const stats=statsByComplex.get(key)||{max:0,count:0};stats.max=Math.max(stats.max,Number(row.amount_manwon)||0);stats.count++;statsByComplex.set(key,stats);}points=[...latestByComplex.values()].map(row=>{const stats=statsByComplex.get([row.region_code,row.name,row.dong].join('|'));return {...row,maxAmountManwon:stats?.max||null,recentCount:stats?.count||0};});
   // Kakao map levels are inverse: a smaller level number means a closer zoom.
   if(zoom<=6)return points.map(row=>({...row,lat:Number(row.lat),lng:Number(row.lng),amountManwon:Number(row.amount_manwon)||0,date:row.trade_date,code:row.region_code}));
   const level=zoom>8?'sigungu':'dong',groups=new Map();
