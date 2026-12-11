@@ -656,7 +656,8 @@ function renderTable() {
   const mode=$('#sort').value;
   const areaLabel=AREA_GROUPS.find(group=>group.id===state.area)?.label||'전체 면적';
   let rows=state.view==='sale'?(selected?selected.items:visibleItems()):(selected?selected.rentItems:visibleRentItems());
-  if(state.newTradeIds)rows=rows.filter(item=>state.newTradeIds.has(item.id));else if(state.newTradeCutoff)rows=rows.filter(item=>item.date>state.newTradeCutoff);
+  // '새 거래' 필터는 매매 거래 ID 기준이므로 매매 보기에서만 적용합니다(전월세에 적용하면 모두 걸러짐).
+  if(state.view==='sale'){if(state.newTradeIds)rows=rows.filter(item=>state.newTradeIds.has(item.id));else if(state.newTradeCutoff)rows=rows.filter(item=>item.date>state.newTradeCutoff);}
   rows=rows.filter(t=>($('#showCanceled').checked||!t.canceled)&&matchesArea(t.area));
   rows.sort((a,b)=>mode==='date-asc'?a.date.localeCompare(b.date):mode==='price-desc'?(state.view==='sale'?(b.amountManwon||0)-(a.amountManwon||0):(b.depositManwon||0)-(a.depositManwon||0)):mode==='price-asc'?(state.view==='sale'?(a.amountManwon||0)-(b.amountManwon||0):(a.depositManwon||0)-(b.depositManwon||0)):b.date.localeCompare(a.date));
   const total=rows.length,pages=Math.max(1,Math.ceil(total/state.pageSize));state.page=Math.min(Math.max(state.page,1),pages);
@@ -676,7 +677,7 @@ function renderTable() {
     $('#tableBody').innerHTML=pageRows.map(t=>`<tr><td>${escapeHtml(t.date)}${t.canceled?'<span class="cancel-badge">해제</span>':''}</td><td class="apt-cell"><strong>${escapeHtml(t.apartment||'(단지명 미제공)')}</strong><small>${escapeHtml([t.dong,t.jibun&&`${t.jibun}번지`].filter(Boolean).join(' · ')||'위치 정보 미제공')}</small></td><td class="amount">${escapeHtml(won(t.depositManwon))}</td><td>${t.monthlyManwon?`${formatNumber(t.monthlyManwon)}만원/월`:'전세'}</td><td>${t.area?`${t.area.toFixed(2)}㎡`:'—'}</td><td>${escapeHtml(t.floor||'—')}</td><td>${escapeHtml(t.contractPeriod||'—')}</td><td>${escapeHtml(t.contractType||'—')}</td><td>${escapeHtml(t.renewalRight||'—')}</td></tr>`).join('');
   }
   $('#tableCards').innerHTML=pageRows.map(renderTradeCard).join('');
-  $('#tableCaption').textContent=`${selected?`${selected.name} · `:''}${areaLabel} · ${state.newTradeCutoff?'최근 방문 이후 새 거래 · ':''}${state.view==='sale'?'매매 신고 내역':'전월세 신고 내역'}`;
+  $('#tableCaption').textContent=`${selected?`${selected.name} · `:''}${areaLabel} · ${state.view==='sale'&&state.newTradeCutoff?'최근 방문 이후 새 거래 · ':''}${state.view==='sale'?'매매 신고 내역':'전월세 신고 내역'}`;
   $('#tableEmpty').textContent=state.view==='rent'&&state.rentPromise?'전월세 실거래를 불러오는 중입니다.':state.view==='rent'&&!state.rentLoaded?'전월세 조회에 실패했습니다. 위 안내를 확인해 주세요.':state.view==='rent'?'선택한 조건의 전월세 내역이 없습니다.':'표시할 거래 내역이 없습니다.';
   $('#tableEmpty').classList.toggle('hidden',pageRows.length>0);
   $('#pageLabel').textContent=total?`${formatNumber(start+1)}–${formatNumber(Math.min(start+state.pageSize,total))} / ${formatNumber(total)}건`:'0건';
