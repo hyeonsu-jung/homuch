@@ -563,7 +563,7 @@ function renderSeoHtml(req,region,complexSlug,allItems,selection={}){
   const tradeRows=top.map(item=>`<li><time datetime="${htmlEscape(item.date)}">${htmlEscape(item.date)}</time><strong>${formatAmount(item.amountManwon)}</strong><span>${item.area?`${item.area.toFixed(2)}㎡`:''} · ${htmlEscape(item.floor||'층 정보 없음')}층</span></li>`).join('');
   const validItems=allItems.filter(item=>!item.canceled&&Number.isFinite(item.amountManwon)),average=validItems.length?Math.round(validItems.reduce((sum,item)=>sum+item.amountManwon,0)/validItems.length):null,complexCount=new Set(validItems.map(item=>[item.apartment,item.dong,item.jibun].join('|'))).size;
   const summary=`<div class="seo-summary"><div><strong>${validItems.length.toLocaleString('ko-KR')}</strong><span>최근 3개월 거래</span></div><div><strong>${complexCount.toLocaleString('ko-KR')}</strong><span>거래 단지</span></div><div><strong>${formatAmount(average)}</strong><span>평균 매매가</span></div></div>`;
-  const seoContent=target?`<section class="seo-copy"><p class="eyebrow">${htmlEscape(region.sido)} ${htmlEscape(region.sigungu)} · 최근 3개월</p><h2>${htmlEscape(target.name)} 아파트 실거래가</h2><p>${htmlEscape(desc)} 자료 기간: ${htmlEscape(months)}. 거래 신고 시점과 해제 여부에 따라 실제 현황과 다를 수 있습니다.</p>${summary}${renderSeoComplexExtras(target,selection.extras)}${renderSeoCuration(selection.curationSnapshot)}<h3>최근 신고 거래</h3>${tradeRows?`<ul class="seo-trades">${tradeRows}</ul>`:'<p>선택한 기간에 공개된 거래가 없습니다.</p>'}<a class="seo-backlink" href="${regionSeoPath(region)}">${htmlEscape(region.sigungu)} 다른 단지 보기</a></section>`:`<section class="seo-copy"><p class="eyebrow">HOMUCH · ${htmlEscape(months)}</p><h2>${htmlEscape(region.sido)} ${htmlEscape(region.sigungu)} 아파트 실거래</h2><p>${htmlEscape(desc)} 최근 3개월에 신고된 거래와 거래 건수 기준 주요 단지를 제공합니다.</p>${summary}${renderSeoCuration(selection.curationSnapshot)}<h3>거래 많은 단지</h3>${complexLinks?`<ul class="seo-complex-links">${complexLinks}</ul>`:'<p>아직 공개된 최근 거래 자료가 없습니다.</p>'}</section>`;
+  const seoContent=target?`<section class="seo-copy"><p class="eyebrow">${htmlEscape(region.sido)} ${htmlEscape(region.sigungu)} · 최근 3개월</p><h2>${htmlEscape(target.name)} 아파트 실거래가</h2><p>${htmlEscape(desc)} 자료 기간: ${htmlEscape(months)}. 거래 신고 시점과 해제 여부에 따라 실제 현황과 다를 수 있습니다.</p>${summary}${renderComplexNarrative(region,target,validItems,selection.extras)}${renderSeoComplexExtras(target,selection.extras)}${renderSeoCuration(selection.curationSnapshot)}<h3>최근 신고 거래</h3>${tradeRows?`<ul class="seo-trades">${tradeRows}</ul>`:'<p>선택한 기간에 공개된 거래가 없습니다.</p>'}${renderNeighborLinks(region,target,complexes)}<a class="seo-backlink" href="${regionSeoPath(region)}">${htmlEscape(region.sigungu)} 다른 단지 보기</a></section>`:`<section class="seo-copy"><p class="eyebrow">HOMUCH · ${htmlEscape(months)}</p><h2>${htmlEscape(region.sido)} ${htmlEscape(region.sigungu)} 아파트 실거래</h2><p>${htmlEscape(desc)} 최근 3개월에 신고된 거래와 거래 건수 기준 주요 단지를 제공합니다.</p>${summary}${renderRegionNarrative(region,validItems,complexes)}${renderSeoCuration(selection.curationSnapshot)}<h3>거래 많은 단지</h3>${complexLinks?`<ul class="seo-complex-links">${complexLinks}</ul>`:'<p>아직 공개된 최근 거래 자료가 없습니다.</p>'}</section>`;
   const bootstrap=JSON.stringify({code:region.code,complexName:target?.name||selection.name||null,complexDong:target?.dong||selection.dong||null}).replace(/</g,'\\u003c');
   const template=fs.readFileSync(path.join(ROOT,'public','index.html'),'utf8');
   const meta=`<link rel="canonical" href="${base}${targetPath}"><meta name="robots" content="index,follow"><script id="seoBootstrap" type="application/json">${bootstrap}</script>${seoJsonLd(region,target,selection.extras)}`;
@@ -581,6 +581,57 @@ function renderSeoComplexExtras(target,extras){
   const peakText=peak?(peak.newHigh?`최근 거래가 ${formatAmount(peak.latest.amountManwon)}로 ${peak.since} 이후 최고가입니다.`:`전고점 대비 ${(peak.change*100).toFixed(1)}% (최고가 ${formatAmount(peak.peak.amount)} · ${peak.peak.date.slice(0,7).replace('-','.')}, 전용 ${peak.area}㎡ 기준)`):'';
   if(!parts.length&&!near&&!peakText)return '';
   return `<section class="seo-complex-info"><h3>단지 기본정보</h3>${parts.length?`<dl>${parts.map(([k,v])=>`<div><dt>${k}</dt><dd>${htmlEscape(v)}</dd></div>`).join('')}</dl>`:''}${near?`<p>주변: ${htmlEscape(near)} (직선거리 기준 추정)</p>`:''}${peakText?`<p>${htmlEscape(peakText)}</p>`:''}</section>`;
+}
+// 검색엔진과 이용자가 읽을 수 있도록 집계 수치를 문장으로 풀어 씁니다(페이지마다 내용이 달라지는 설명문).
+const josa=(word,pair)=>{const code=String(word||'').trim().slice(-1).charCodeAt(0)-0xac00;const hasFinal=code>=0&&code<=11171&&code%28!==0;return `${word}${hasFinal?pair[0]:pair[1]}`;};
+const pyeongPrice=row=>row.amountManwon/(row.area/3.3058);
+function statsOf(rows){const amounts=rows.map(row=>row.amountManwon);return {count:rows.length,avg:Math.round(amounts.reduce((a,b)=>a+b,0)/amounts.length),max:Math.max(...amounts),min:Math.min(...amounts)};}
+function renderComplexNarrative(region,target,regionItems,extras){
+  const rows=target.items.filter(row=>!row.canceled&&Number.isFinite(row.amountManwon)&&Number.isFinite(row.area)&&row.area>0);
+  const info=extras?.info||{},sentences=[];
+  const facts=[info.buildYear&&`${info.buildYear}년 준공`,info.households&&`총 ${Number(info.households).toLocaleString('ko-KR')}세대`].filter(Boolean).join(', ');
+  sentences.push(`${josa(target.name,['은','는'])} ${region.sido} ${region.sigungu} ${[target.dong,target.jibun].filter(Boolean).join(' ')}에 있는 ${facts?`${facts} 규모의 `:''}아파트입니다.`);
+  if(info.heating||info.parkingPerHousehold)sentences.push(`${[info.heating&&`난방은 ${info.heating}`,info.parkingPerHousehold&&`주차는 세대당 ${Number(info.parkingPerHousehold).toFixed(2)}대`].filter(Boolean).join(', ')}입니다.`);
+  if(rows.length){
+    const byArea=new Map();for(const row of rows){const key=Math.round(row.area);byArea.set(key,[...(byArea.get(key)||[]),row]);}
+    const [mainArea,mainRows]=[...byArea.entries()].sort((a,b)=>b[1].length-a[1].length)[0],st=statsOf(mainRows);
+    sentences.push(`최근 3개월 동안 신고된 매매는 ${rows.length}건이며, 거래가 가장 많은 전용 ${mainArea}㎡는 ${st.count}건${st.count>1?`, 평균 ${formatAmount(st.avg)}(최고 ${formatAmount(st.max)}, 최저 ${formatAmount(st.min)})`:` ${formatAmount(st.avg)}`}에 거래됐습니다.`);
+    const latest=[...rows].sort((a,b)=>b.date.localeCompare(a.date))[0];
+    sentences.push(`가장 최근 거래는 ${latest.date.replace(/^(\d{4})-(\d{2})-(\d{2})$/,(m,y,mo,d)=>`${y}년 ${Number(mo)}월 ${Number(d)}일`)} 전용 ${latest.area.toFixed(2)}㎡${latest.floor?` ${latest.floor}층`:''} ${formatAmount(latest.amountManwon)}입니다.`);
+    const regionRows=regionItems.filter(row=>Number.isFinite(row.area)&&row.area>0);
+    if(regionRows.length>=10){
+      const own=rows.reduce((sum,row)=>sum+pyeongPrice(row),0)/rows.length,area=regionRows.reduce((sum,row)=>sum+pyeongPrice(row),0)/regionRows.length,diff=Math.round((own/area-1)*100);
+      sentences.push(`평당가(전용 기준)는 약 ${Math.round(own).toLocaleString('ko-KR')}만원으로 ${region.sigungu} 평균 ${Math.round(area).toLocaleString('ko-KR')}만원${Math.abs(diff)<3?'과 비슷한 수준입니다.':`보다 ${Math.abs(diff)}% ${diff>0?'높습니다':'낮습니다'}.`}`);
+    }
+  }
+  const near=extras?.nearby;
+  if(near?.station||near?.school)sentences.push(`${[near.station&&`가장 가까운 지하철역은 ${near.station.name}(직선 약 ${near.station.distance.toLocaleString('ko-KR')}m)`,near.school&&`초등학교는 ${near.school.name}(약 ${near.school.distance.toLocaleString('ko-KR')}m)`].filter(Boolean).join(', ')}입니다.`);
+  const peak=extras?.peak;
+  if(peak)sentences.push(peak.newHigh?`전용 ${peak.area}㎡ 최근 거래는 ${peak.since} 이후 최고가입니다.`:`전용 ${peak.area}㎡ 기준 ${peak.since} 이후 최고가는 ${formatAmount(peak.peak.amount)}(${peak.peak.date.slice(0,7).replace('-','년 ')}월)이며, 최근 거래가는 이보다 ${Math.abs(peak.change*100).toFixed(1)}% ${peak.change<0?'낮습니다':'높습니다'}.`);
+  return `<section class="seo-narrative"><h3>${htmlEscape(target.name)} 시세 요약</h3><p>${htmlEscape(sentences.join(' '))}</p></section>`;
+}
+function renderNeighborLinks(region,target,complexes){
+  const same=complexes.filter(item=>item!==target&&item.dong&&item.dong===target.dong).slice(0,8);
+  if(!same.length)return '';
+  return `<section class="seo-neighbors"><h3>${htmlEscape(target.dong)} 다른 아파트 실거래가</h3><ul class="seo-complex-links">${same.map(item=>`<li><a href="${complexSeoPath(region,item)}">${htmlEscape(item.name)} 실거래가</a><span>최근 3개월 ${item.items.length}건</span></li>`).join('')}</ul></section>`;
+}
+function renderRegionNarrative(region,validItems,complexes){
+  if(!validItems.length)return '';
+  const st=statsOf(validItems),sentences=[];
+  const complexCount=new Set(validItems.map(item=>[item.apartment,item.dong,item.jibun].join('|'))).size;
+  sentences.push(`${region.sido} ${region.sigungu}에서는 최근 3개월 동안 아파트 매매 ${st.count.toLocaleString('ko-KR')}건이 ${complexCount.toLocaleString('ko-KR')}개 단지에서 신고됐고, 평균 매매가는 ${formatAmount(st.avg)}입니다.`);
+  const mid=validItems.filter(item=>item.area>=80&&item.area<90);
+  if(mid.length>=3)sentences.push(`국민평형으로 불리는 전용 84㎡대(80~90㎡)는 ${mid.length}건, 평균 ${formatAmount(statsOf(mid).avg)}에 거래됐습니다.`);
+  const dongs=new Map();for(const item of validItems)if(item.dong)dongs.set(item.dong,(dongs.get(item.dong)||0)+1);
+  const topDongs=[...dongs.entries()].sort((a,b)=>b[1]-a[1]).slice(0,3);
+  if(topDongs.length)sentences.push(`거래가 많은 법정동은 ${topDongs.map(([dong,count])=>`${dong}(${count}건)`).join(', ')}입니다.`);
+  const top=[...validItems].sort((a,b)=>b.amountManwon-a.amountManwon)[0];
+  if(top)sentences.push(`이 기간 가장 높은 거래는 ${top.apartment} 전용 ${Math.round(top.area)}㎡ ${formatAmount(top.amountManwon)}(${top.date})입니다.`);
+  const months=new Map();for(const item of validItems){const ym=item.date.slice(0,7);months.set(ym,(months.get(ym)||0)+1);}
+  const series=[...months.entries()].sort((a,b)=>a[0].localeCompare(b[0]));
+  if(series.length>=2)sentences.push(`월별 신고 건수는 ${series.map(([ym,count])=>`${Number(ym.slice(5))}월 ${count}건`).join(' → ')}입니다(최근 달은 신고 기한이 남아 늘어날 수 있습니다).`);
+  if(complexes[0])sentences.push(`거래가 가장 활발한 단지는 ${complexes[0].name}(${complexes[0].items.length}건)입니다.`);
+  return `<section class="seo-narrative"><h3>${htmlEscape(region.sigungu)} 아파트 시장 요약</h3><p>${htmlEscape(sentences.join(' '))}</p></section>`;
 }
 function seoJsonLd(region,target,extras){
   if(!target)return '';
@@ -939,7 +990,7 @@ async function updateRankings(req,res){
 }
 // 사이트맵: 홈·약관·지역 페이지와 함께 최근 거래·랭킹에 오른 주요 단지 페이지를 넣습니다(최대 5,000개).
 async function formatSitemap(){
-  const urls=new Set(['https://homuch.com/','https://homuch.com/terms','https://homuch.com/privacy',...REGIONS.map(region=>`https://homuch.com${regionSeoPath(region)}`)]);
+  const urls=new Set(['https://homuch.com/','https://homuch.com/about','https://homuch.com/terms','https://homuch.com/privacy',...REGIONS.map(region=>`https://homuch.com${regionSeoPath(region)}`)]);
   const add=item=>{const region=REGIONS.find(row=>row.code===item.code);if(region&&item.name)urls.add(`https://homuch.com${complexSeoPath(region,{name:item.name,dong:item.dong,jibun:item.jibun})}`);};
   try{
     const snapshot=await getCache('rankings:weekly:v4')||await getStaleCache('rankings:weekly:v4');
@@ -956,9 +1007,10 @@ async function handleRequest(req,res) {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   if(req.method==='GET'&&url.pathname==='/')return serveHome(res);
   // 약관·개인정보 페이지는 확장자 없는 주소(/terms, /privacy)로 통일합니다.
-  if(req.method==='GET'&&(url.pathname==='/privacy.html'||url.pathname==='/terms.html')){res.writeHead(301,{Location:url.pathname.replace(/\.html$/,'')+url.search,'Cache-Control':'public, max-age=86400'});return res.end();}
+  if(req.method==='GET'&&(url.pathname==='/privacy.html'||url.pathname==='/terms.html'||url.pathname==='/about.html')){res.writeHead(301,{Location:url.pathname.replace(/\.html$/,'')+url.search,'Cache-Control':'public, max-age=86400'});return res.end();}
   if(req.method==='GET'&&(url.pathname==='/privacy'||url.pathname==='/privacy/'))return sendFile(res,path.join(ROOT,'public','privacy.html'));
   if(req.method==='GET'&&(url.pathname==='/terms'||url.pathname==='/terms/'))return sendFile(res,path.join(ROOT,'public','terms.html'));
+  if(req.method==='GET'&&(url.pathname==='/about'||url.pathname==='/about/'))return sendFile(res,path.join(ROOT,'public','about.html'));
   if(req.method==='GET'&&url.pathname==='/health')return json(res,200,{status:'ok'});
   if(req.method==='GET'&&url.pathname==='/api/seo')return getSeoPage(req,res,url);
   if(req.method==='GET'&&url.pathname==='/api/complex-search')return searchComplexDirectory(res,url);

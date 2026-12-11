@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="호머치(homuch.com)는 국토교통부 실거래가 공개 자료로 아파트 시세를 쉽게 보여주는 서비스입니다. 제공 기능, 데이터 출처와 갱신 주기, 계산 기준, 문의처를 안내합니다.">
+  <meta name="robots" content="index,follow">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="호머치 소개 | 호머치">
+  <meta property="og:description" content="호머치 서비스 소개와 데이터 기준">
+  <meta property="og:url" content="https://homuch.com/about">
+  <title>호머치 소개 · 데이터 기준 · 문의 | 호머치 HOMUCH</title>
+  <link rel="canonical" href="https://homuch.com/about">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=2">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/growth.css?v=dashboard">
+  <link rel="stylesheet" href="/privacy.css?v=2">
+</head>
+<body>
+  <div class="app-shell privacy-page">
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="호머치 홈"><span class="brand-icon" aria-hidden="true"><svg viewBox="-6 -1 182 182"><path fill="#001E3D" d="M0 179V50L83 0l20 12v72H66V45L28 69v110z"/><path fill="#FF4B00" d="M66 113h37v35h38V34l28 18v127H66z"/></svg></span><span class="brand-copy"><strong>호머치</strong><small>HOMUCH</small></span></a>
+      <a class="privacy-home" href="/">실거래가로 돌아가기 <span aria-hidden="true">↗</span></a>
+    </header>
+    <main class="privacy-main">
+      <article class="privacy-card">
+        <p class="privacy-eyebrow">HOMUCH · ABOUT</p>
+        <h1>호머치 소개</h1>
+        <p class="privacy-effective">집값 얼마지? 호머치 (Home + How much)</p>
+
+        <section><h2>호머치는 어떤 서비스인가요</h2>
+          <p>호머치는 국토교통부가 공개하는 아파트 실거래가 자료를 누구나 쉽게 읽을 수 있도록 정리해 보여주는 무료 정보 서비스입니다. 공공 자료는 정확하지만 표와 숫자로만 제공되어 흐름을 파악하기 어렵습니다. 호머치는 지역·단지·평형별 거래를 모아 지도, 차트, 랭킹으로 보여주고, 매수 비용이나 예산처럼 실제 의사결정에 필요한 계산을 함께 제공합니다.</p>
+        </section>
+        <section><h2>제공 기능</h2>
+          <ul>
+            <li><strong>지역·단지별 실거래 조회</strong>: 시·군·구와 기간(최대 24개월)을 골라 매매와 전월세 거래를 확인하고, 단지·평형대별 월 평균가와 평당가 흐름을 차트로 봅니다.</li>
+            <li><strong>단지 시세 지도</strong>: 단지별 최근 거래가를 지도 위 핀으로 보여주고, 핀을 누르면 준공년도·세대수·주차·난방방식과 가까운 지하철역·초등학교를 요약합니다.</li>
+            <li><strong>이번 주 아파트 흐름</strong>: 매주 전국 주요 지역의 신고가·신저가·급락·거래량 순위와 가격대별 인기 단지를 집계합니다.</li>
+            <li><strong>전고점 대비 하락·회복률</strong>: 같은 단지·같은 전용면적의 2020년 이후 최고가와 최근 거래가를 비교합니다.</li>
+            <li><strong>매수 비용 계산과 예산 맞춤 단지 찾기</strong>: 취득세·중개보수·대출을 추정하고, 보유 현금으로 검토할 수 있는 최대 매매가와 해당 가격대의 단지를 찾아 줍니다.</li>
+          </ul>
+        </section>
+        <section><h2>데이터 출처와 갱신 주기</h2>
+          <ul>
+            <li><strong>아파트 매매·전월세 실거래가</strong>: 국토교통부 실거래가 공개시스템(공공데이터포털 Open API). 최근 2개월 자료는 몇 시간 단위로, 그 이전 자료는 며칠 단위로 다시 확인합니다.</li>
+            <li><strong>단지 기본정보</strong>(준공년도, 세대수, 주차대수, 난방방식): 국토교통부 공동주택 기본정보(K-apt). 단지별로 30일마다 갱신합니다.</li>
+            <li><strong>주변 지하철역·초등학교, 지도</strong>: 카카오 지도 및 로컬 API.</li>
+            <li><strong>주간 랭킹</strong>: 주 1회 집계하며, 집계 기준일은 화면에 표시합니다.</li>
+          </ul>
+          <p>실거래 신고는 계약 후 30일 이내에 이루어지므로 최근 거래는 시간이 지나며 추가될 수 있고, 신고 정정·해제 내용이 나중에 반영되기도 합니다.</p>
+        </section>
+        <section><h2>계산 기준</h2>
+          <ul>
+            <li><strong>평균 매매가·평당가</strong>: 해제된 거래를 제외한 신고 금액의 평균입니다. 평당가는 전용면적(㎡)을 3.3058로 나눈 평 기준입니다.</li>
+            <li><strong>신고가</strong>: 같은 단지·같은 전용면적에서 조회 기간 이전 최고가를 넘어선 거래입니다.</li>
+            <li><strong>전고점 대비</strong>: 2020년 1월 이후 같은 단지·같은 전용면적(소수점 반올림) 최고가와 최근 거래가의 차이입니다. 회복률은 고점 이후 최저가에서 최근 거래가가 얼마나 되돌아왔는지를 뜻합니다.</li>
+            <li><strong>매수 비용·예산 역산</strong>: 1주택 기준 표준 취득세율, 중개보수율, LTV와 대출 상한 중 작은 금액으로 단순 추정합니다. 실제 세금과 대출 한도는 개인 상황과 규제에 따라 다릅니다.</li>
+            <li><strong>도보 시간</strong>: 단지 좌표와 역·학교 사이 직선거리를 분당 67m로 나눈 추정치입니다.</li>
+          </ul>
+        </section>
+        <section><h2>유의사항</h2>
+          <p>호머치의 모든 정보는 참고용이며 투자·매매·대출에 대한 권유나 자문이 아닙니다. 표시 가격은 신고된 실거래가로 현재 매물 호가나 감정평가액과 다를 수 있습니다. 중요한 결정 전에는 국토교통부 실거래가 공개시스템, 등기부등본, 금융기관 상담 등으로 반드시 확인해 주세요. 자세한 내용은 <a href="/terms">이용약관</a>을 참고해 주세요.</p>
+        </section>
+        <section id="contact"><h2>문의하기</h2>
+          <p>데이터 오류 제보, 기능 제안, 제휴·광고 문의는 아래 이메일로 보내 주세요. 영업일 기준 3일 이내에 답변드리겠습니다.</p>
+          <address>운영자: 호머치 운영자<br>이메일: <a href="mailto:jeng5048@gmail.com">jeng5048@gmail.com</a></address>
+        </section>
+        <a class="privacy-back" href="/">호머치로 돌아가기</a>
+      </article>
+    </main>
+    <footer class="privacy-footer"><a href="/">호머치 HOMUCH</a><span>집값 얼마지? 호머치 (Home + How much)</span><span class="legal-links"><a href="/about">서비스 소개</a> · <a href="/about#contact">문의하기</a> · <a href="/terms">이용약관</a> · <a href="/privacy">개인정보처리방침</a></span></footer>
+  </div>
+</body>
+</html>

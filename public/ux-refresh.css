@@ -230,3 +230,6 @@ th .term-help::after{bottom:auto;top:calc(100% + 8px)}
   .budget-form select,.budget-form input{min-height:40px;font-size:14px}
   .map-toolbar .map-budget-chip{order:4;width:100%}
 }
+/* SSR 시세 요약 문장·같은 동 단지 링크 */
+.seo-narrative,.seo-neighbors{margin:16px 0 0}
+.seo-narrative p{margin:6px 0 0;color:#3f3d38;font-size:14px;line-height:1.75;overflow-wrap:anywhere}
