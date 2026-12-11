@@ -474,7 +474,7 @@ function renderSeoHtml(req,region,complexSlug,allItems,selection={}){
 }
 function formatAmount(value){if(value==null)return '—';const amount=Number(value);return amount>=10000?`${new Intl.NumberFormat('ko-KR',{maximumFractionDigits:1}).format(Math.round(amount/1000)/10)}억`:`${new Intl.NumberFormat('ko-KR').format(amount)}만원`;}
 function renderSeoCuration(snapshot){
-  const districts=snapshot?.curation?.regionHighlightsByRatio||[],popular=snapshot?.curation?.popular84?.['20down']||[];
+  const districts=snapshot?.curation?.regionHighlightsByRatio||[],popular=snapshot?.curation?.popular84?.all||snapshot?.curation?.popular84?.['20down']||[];
   if(!districts.length&&!popular.length)return '';
   return `<section class="seo-curation"><h3>최근 아파트 흐름</h3>${districts.length?`<p>신고가 집중 지역: ${districts.slice(0,3).map(item=>`${htmlEscape(item.sigungu)} ${Math.round(item.ratio*100)}%`).join(' · ')}</p>`:''}${popular.length?`<p>84㎡ 인기 단지: ${popular.slice(0,3).map(item=>`${htmlEscape(item.name)} (${item.count}건)`).join(' · ')}</p>`:''}</section>`;
 }
@@ -559,25 +559,24 @@ async function buildWeeklyRankings(){
   }));
   console.log(`Nationwide 84sqm popularity source loaded: ${rankedRegionCodes.size+extraPopularDatasets.length}/${REGIONS.length} regions.`);
   const popularDatasets=[...datasets,...extraPopularDatasets];
+  // 단지별로 최근 3개월 84㎡대 거래를 모은 뒤, 가장 최근 거래가로 하나의 가격 구간에만 넣습니다(구간은 서로 겹치지 않음).
   for(const {region,items} of popularDatasets){
     const recentItems=items.filter(item=>monthSince.includes(item.date.slice(0,7))&&item.area>=80&&item.area<90);
     for(const item of recentItems){
-      const bands=item.amountManwon>=300000?['30up']:item.amountManwon<=50000?['5down','10down','15down','20down']:item.amountManwon<=100000?['10down','15down','20down']:item.amountManwon<=150000?['15down','20down']:item.amountManwon<=200000?['20down']:[];
-      for(const band of bands){
-        const key=[band,region.sido,region.code,item.apartment,item.dong,item.jibun].join('|');
-        if(!popularGroups.has(key))popularGroups.set(key,{band,sido:region.sido,sigungu:region.sigungu,code:region.code,name:item.apartment,dong:item.dong,jibun:item.jibun,count:0,date:item.date,amountManwon:item.amountManwon,area:item.area});
-        const entry=popularGroups.get(key);entry.count++;if(item.date>entry.date){entry.date=item.date;entry.amountManwon=item.amountManwon;entry.area=item.area;}
-      }
+      const key=[region.code,item.apartment,item.dong,item.jibun].join('|');
+      if(!popularGroups.has(key))popularGroups.set(key,{sido:region.sido,sigungu:region.sigungu,code:region.code,name:item.apartment,dong:item.dong,jibun:item.jibun,count:0,date:item.date,amountManwon:item.amountManwon,area:item.area});
+      const entry=popularGroups.get(key);entry.count++;if(item.date>entry.date||(item.date===entry.date&&item.amountManwon>entry.amountManwon)){entry.date=item.date;entry.amountManwon=item.amountManwon;entry.area=item.area;}
     }
   }
+  for(const entry of popularGroups.values())entry.band=popularBandOf(entry.amountManwon);
   const regionHighlights=[...districtStats.values()].filter(item=>item.total).map(item=>({...item,ratio:item.high/item.total}));
   const popular84={},popular84BySido={};
   const popularSort=(a,b)=>b.count-a.count||b.date.localeCompare(a.date);
-  for(const band of ['30up','20down','15down','10down','5down']){
-    const bandItems=[...popularGroups.values()].filter(item=>item.band===band).sort(popularSort);popular84[band]=bandItems.slice(0,10);popular84BySido[band]={};
+  for(const band of ['all',...POPULAR_BANDS]){
+    const bandItems=[...popularGroups.values()].filter(item=>band==='all'||item.band===band).sort(popularSort);popular84[band]=bandItems.slice(0,10);popular84BySido[band]={};
     for(const sido of new Set(bandItems.map(item=>item.sido)))popular84BySido[band][sido]=bandItems.filter(item=>item.sido===sido).slice(0,10);
   }
-  const curation={regionHighlightsByRatio:[...regionHighlights].sort((a,b)=>b.ratio-a.ratio).slice(0,10),regionHighlightsByCount:[...regionHighlights].sort((a,b)=>b.high-a.high).slice(0,10),popular84,popular84BySido,popularCoverage:'nationwide-v1',generatedAt:new Date().toISOString()};
+  const curation={regionHighlightsByRatio:[...regionHighlights].sort((a,b)=>b.ratio-a.ratio).slice(0,10),regionHighlightsByCount:[...regionHighlights].sort((a,b)=>b.high-a.high).slice(0,10),popular84,popular84BySido,popularCoverage:POPULAR_COVERAGE,generatedAt:new Date().toISOString()};
   const directory=new Map(),searchMonths=new Set(recentMonthRange(3).map(month=>`${month.slice(0,4)}-${month.slice(4)}`));
   for(const {region,items} of datasets)for(const item of items){
     if(!item.apartment||!searchMonths.has(item.date.slice(0,7)))continue;
@@ -666,15 +665,19 @@ async function getRankings(res){
     if(canRefresh)refreshWeeklyRankings().catch(error=>console.error('Weekly ranking refresh failed:',error.message));
     return json(res,200,{ready:false,updating:Boolean(weeklyRankingRefresh)||canRefresh,message:weeklyRankingError||(process.env.RAILWAY_SERVICE_ID?'이번 주 아파트 흐름을 처음 집계하고 있습니다. 잠시 후 자동으로 표시됩니다.':'주간 집계를 준비 중입니다. 정기 집계가 완료되면 여기에 표시됩니다.')});
   }
-  const needsNationwidePopularity=snapshot.curation?.popularCoverage!=='nationwide-v1';
+  const needsNationwidePopularity=snapshot.curation?.popularCoverage!==POPULAR_COVERAGE;
   if(needsNationwidePopularity&&process.env.RAILWAY_SERVICE_ID&&Date.now()>=weeklyRankingRetryAt)refreshWeeklyRankings().catch(error=>console.error('Nationwide popular apartment refresh failed:',error.message));
   const age=Date.now()-Date.parse(snapshot.generatedAt),stale=!Number.isFinite(age)||age>=23*60*60_000;
   const canRefresh=(stale||needsNationwidePopularity)&&Boolean(process.env.RAILWAY_SERVICE_ID)&&Date.now()>=weeklyRankingRetryAt;
   if(canRefresh)refreshWeeklyRankings().catch(error=>console.error('Stale weekly ranking refresh failed:',error.message));
   return json(res,200,{...snapshot,stale,updating:Boolean(weeklyRankingRefresh)||canRefresh||(!snapshot.curation&&Boolean(process.env.RAILWAY_SERVICE_ID)),refreshMessage:weeklyRankingError||undefined},'no-store');
 }
-function mapCandidates(snapshot,{code='',area='all',band='20down'}={}){
-  const rows=[...(snapshot.rankings?.high||[]),...(snapshot.rankings?.low||[]),...(snapshot.rankings?.volume||[]),...(snapshot.rankings?.drop||[]),...(snapshot.curation?.popular84?.[band]||[])];
+// 가격대별 인기 단지 구간(만원 기준, 서로 겹치지 않음): 5억 이하 / 5~10억 / 10~15억 / 15~20억 / 20~30억 / 30억 이상.
+const POPULAR_BANDS=['5down','5to10','10to15','15to20','20to30','30up'],POPULAR_COVERAGE='nationwide-v2-bands';
+function popularBandOf(amount){return amount<=50000?'5down':amount<=100000?'5to10':amount<=150000?'10to15':amount<=200000?'15to20':amount<300000?'20to30':'30up';}
+function mapCandidates(snapshot,{code='',area='all',band='all'}={}){
+  const popularRows=snapshot.curation?.popular84?.[band]||snapshot.curation?.popular84?.all||snapshot.curation?.popular84?.['20down']||[];
+  const rows=[...(snapshot.rankings?.high||[]),...(snapshot.rankings?.low||[]),...(snapshot.rankings?.volume||[]),...(snapshot.rankings?.drop||[]),...popularRows];
   const seen=new Set();
   return rows.filter(item=>{
     if(code&&item.code!==code)return false;
@@ -719,7 +722,7 @@ async function getMapPoints(res,url){
   }
   const snapshot=await getCache('rankings:weekly:v4')||await getStaleCache('rankings:weekly:v4')||await getCache('rankings:weekly:v3')||await getStaleCache('rankings:weekly:v3');
   if(!snapshot)return json(res,200,{ready:false,points:[],configured:Boolean(KAKAO_MAP_JS_KEY),geocodingConfigured:Boolean(KAKAO_REST_API_KEY),message:'지도 자료를 준비하고 있습니다.'});
-  const candidates=mapCandidates(snapshot,{code:url.searchParams.get('code')||'',area:url.searchParams.get('area')||'all',band:url.searchParams.get('band')||'20down'});
+  const candidates=mapCandidates(snapshot,{code:url.searchParams.get('code')||'',area:url.searchParams.get('area')||'all',band:url.searchParams.get('band')||'all'});
   const points=[];
   for(let i=0;i<candidates.length;i+=4){
     const batch=await Promise.all(candidates.slice(i,i+4).map(async item=>{const coordinate=await geocodeComplex(item);return coordinate?{...item,...coordinate}:null;}));points.push(...batch.filter(Boolean));
@@ -856,7 +859,7 @@ function renderHomeDocument(snapshot){
   const cur=snapshot.curation||{};
   html=html.replace(/<div id="rankingList" class="ranking-list" aria-live="polite">[\s\S]*?<\/div><\/div>/,`<div id="rankingList" class="ranking-list" aria-live="polite">${rankingMarkup}</div>`)
     .replace(/(<ol id="highDistrictList" class="curation-list">)[\s\S]*?(<\/ol>)/,`$1${renderDistricts(cur.regionHighlightsByRatio,'ratio')}$2`)
-    .replace(/(<ol id="popularList" class="curation-list">)[\s\S]*?(<\/ol>)/,`$1${renderPopular(cur.popular84?.['20down'])}$2`);
+    .replace(/(<ol id="popularList" class="curation-list">)[\s\S]*?(<\/ol>)/,`$1${renderPopular(cur.popular84?.all||cur.popular84?.['20down'])}$2`);
   return html;
 }
 async function serveHome(res){
@@ -870,7 +873,7 @@ function scheduleRailwayRankings(){
   if(!process.env.RAILWAY_SERVICE_ID){console.warn('Weekly ranking scheduler not started: RAILWAY_SERVICE_ID is missing.');return;}
   console.log('Weekly ranking scheduler enabled; refreshing at Korea midnight.');
   const schedule=()=>setTimeout(()=>Promise.allSettled([refreshWeeklyRankings(),refreshNationalMapCache()]).then(results=>{for(const result of results)if(result.status==='rejected')console.error('Scheduled cache refresh failed:',result.reason?.message||result.reason);}).finally(schedule),msUntilKoreaMidnight());
-  getCache('rankings:weekly:v4').then(snapshot=>snapshot?.curation?.popularCoverage==='nationwide-v1'?null:refreshWeeklyRankings()).catch(error=>console.error('Initial weekly ranking refresh failed:',error.message)).finally(schedule);
+  getCache('rankings:weekly:v4').then(snapshot=>snapshot?.curation?.popularCoverage===POPULAR_COVERAGE?null:refreshWeeklyRankings()).catch(error=>console.error('Initial weekly ranking refresh failed:',error.message)).finally(schedule);
   if(SUPABASE_URL&&SUPABASE_KEY&&KEY&&KAKAO_REST_API_KEY)refreshNationalMapCache().catch(error=>console.error('Initial national map cache refresh failed:',error.message));
 }
 if(require.main===module)http.createServer(handleRequest).listen(PORT,'0.0.0.0',()=>{console.log(`아파트 실거래 조회 서비스가 0.0.0.0:${PORT}에서 실행 중입니다.`);scheduleRailwayRankings();});

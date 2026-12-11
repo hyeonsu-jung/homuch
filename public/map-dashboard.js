@@ -1,6 +1,6 @@
 (() => {
   const $ = selector => document.querySelector(selector);
-  let map = null, overlays = [], currentPoints = [], requestId = 0, activeView = 'map', selectedBand = '20down', selectedRegionSort = 'ratio', mapRefreshTimer = null, lastBoundsKey = '';
+  let map = null, overlays = [], currentPoints = [], requestId = 0, activeView = 'map', selectedBand = 'all', selectedRegionSort = 'ratio', mapRefreshTimer = null, lastBoundsKey = '';
   const area = () => $('#mapAreaFilter')?.value || 'all';
   const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const money = value => Number(value) >= 10000 ? `${(Number(value)/10000).toFixed(1).replace(/\.0$/,'')}억` : `${Number(value||0).toLocaleString('ko-KR')}만원`;
@@ -63,7 +63,7 @@
     }));
     document.querySelectorAll('[data-popular-band]').forEach(button => button.addEventListener('click', () => {
       selectedBand = button.dataset.popularBand;
-      document.querySelectorAll('[data-popular-band]').forEach(item => item.classList.toggle('active', item === button));
+      document.querySelectorAll('[data-popular-band]').forEach(item => {item.classList.toggle('active', item === button);item.setAttribute('aria-pressed', String(item === button));});
       renderPopular(state.rankings); refreshHomuchMapPoints();
     }));
     $('#popularSido')?.addEventListener('change', () => renderPopular(state.rankings));
@@ -101,6 +101,8 @@
   function renderPopular(data) {
     const list=$('#popularList'),sido=$('#popularSido')?.value||'all',rows=data?.curation?.popular84?.[selectedBand]||[],bySido=data?.curation?.popular84BySido?.[selectedBand]?.[sido];
     if(!list)return;
+    // 이전 기준(누적 가격대)으로 만든 집계에는 새 구간이 없으므로 갱신 중임을 알립니다.
+    if(data?.curation&&data.curation.popular84&&!data.curation.popular84[selectedBand]){list.innerHTML='<li class="curation-placeholder">가격 구간 기준으로 새로 집계하고 있습니다. 잠시 후 다시 확인해 주세요.</li>';return;}
     const filtered=sido==='all'?rows:(bySido||rows.filter(item=>item.sido===sido));
     list.innerHTML=filtered.length?filtered.slice(0,5).map((item,index)=>`<li><button type="button" data-map-point="${escape(pointId(item))}"><span class="curation-rank">${index+1}</span><span class="curation-main"><strong>${escape(item.name)}</strong><small>${escape([item.sido,item.sigungu,item.dong].filter(Boolean).join(' '))}</small></span><span class="curation-value">${item.count}건 · ${money(item.amountManwon)}</span></button></li>`).join(''):'<li class="curation-placeholder">선택한 지역·가격대의 거래가 아직 없습니다.</li>';
   }

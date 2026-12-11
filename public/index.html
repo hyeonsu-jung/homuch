@@ -87,9 +87,9 @@
             <ol id="highDistrictList" class="curation-list"><li class="curation-placeholder">집계 자료를 불러오고 있습니다.</li></ol>
           </section>
           <section class="curation-panel" aria-labelledby="popularTitle">
-            <div class="curation-heading"><div><h3 id="popularTitle">가격대별 인기 단지</h3><p>전용 84㎡대 · 최근 3개월 거래량</p></div></div>
+            <div class="curation-heading"><div><h3 id="popularTitle">가격대별 인기 단지</h3><p>전용 84㎡대 · 최근 3개월 거래 많은 순 · 가격대는 단지의 최근 거래가 기준</p></div></div>
             <div class="popular-filters"><label>시·도<select id="popularSido"><option value="all">전국</option></select></label></div>
-            <div class="curation-tabs popular-bands"><button type="button" data-popular-band="30up">30억↑</button><button type="button" data-popular-band="20down" class="active">20억↓</button><button type="button" data-popular-band="15down">15억↓</button><button type="button" data-popular-band="10down">10억↓</button><button type="button" data-popular-band="5down">5억↓</button></div>
+            <div class="curation-tabs popular-bands"><button type="button" data-popular-band="all" class="active" aria-pressed="true">전체</button><button type="button" data-popular-band="5down" aria-pressed="false">5억 이하</button><button type="button" data-popular-band="5to10" aria-pressed="false">5~10억</button><button type="button" data-popular-band="10to15" aria-pressed="false">10~15억</button><button type="button" data-popular-band="15to20" aria-pressed="false">15~20억</button><button type="button" data-popular-band="20to30" aria-pressed="false">20~30억</button><button type="button" data-popular-band="30up" aria-pressed="false">30억 이상</button></div>
             <ol id="popularList" class="curation-list"><li class="curation-placeholder">집계 자료를 불러오고 있습니다.</li></ol>
           </section>
         </section>
@@ -188,6 +188,6 @@
   </div>
   <button id="backToTop" class="back-to-top" type="button" aria-label="맨 위로">↑</button>
   <script src="/app.js?v=ux3" defer></script>
-  <script src="/map-dashboard.js?v=ux2" defer></script>
+  <script src="/map-dashboard.js?v=ux3" defer></script>
 </body>
 </html>
