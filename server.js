@@ -483,13 +483,16 @@ async function kakaoCategory(code,{lat,lng},radius,size=15){
 }
 async function getComplexNearby(region,{name,dong,jibun},coords){
   if(!KAKAO_REST_API_KEY)return null;
-  const key=`nearby:v1:${[region.code,normalizedName(name),normalizedName(dong),normalizedName(jibun)].join('|')}`;
+  const key=`nearby:v2:${[region.code,normalizedName(name),normalizedName(dong),normalizedName(jibun)].join('|')}`;
   const cached=await getCache(key);if(cached!==undefined)return cached;
-  let point=coords&&Number.isFinite(coords.lat)&&Number.isFinite(coords.lng)?coords:await geocodeComplex({code:region.code,name,dong,jibun});
-  if(!point)return null;
+  // 국내 좌표 범위를 벗어난 값은 버리고 단지명으로 좌표를 다시 찾습니다.
+  const inKorea=point=>point&&Number(point.lat)>=33&&Number(point.lat)<=39&&Number(point.lng)>=124&&Number(point.lng)<=132;
+  let point=inKorea(coords)?coords:await geocodeComplex({code:region.code,name,dong,jibun});
+  if(!inKorea(point))return null;
   return getOrLoad(key,async()=>{
     const [stations,schools]=await Promise.all([kakaoCategory('SW8',point,2000,1),kakaoCategory('SC4',point,1500,15)]);
-    const pick=place=>place?{name:place.place_name,distance:Number(place.distance)||0,walkMin:Math.max(1,Math.ceil((Number(place.distance)||0)/WALK_METERS_PER_MIN))}:null;
+    // distance가 비어 있으면(좌표 미적용 응답) 결과를 쓰지 않습니다.
+    const pick=place=>place&&place.distance!==''&&Number.isFinite(Number(place.distance))?{name:place.place_name,distance:Number(place.distance),walkMin:Math.max(1,Math.ceil(Number(place.distance)/WALK_METERS_PER_MIN))}:null;
     const school=schools.find(place=>/초등학교$/.test(String(place.place_name||'').trim())&&!/병설|유치원/.test(place.place_name));
     return {station:pick(stations[0]),school:pick(school),checkedAt:new Date().toISOString()};
   });
@@ -891,7 +894,8 @@ async function getMapPoints(res,url){
 }
 async function getMapComplexDetails(res,url){
   const code=String(url.searchParams.get('code')||''),name=String(url.searchParams.get('name')||''),dong=String(url.searchParams.get('dong')||''),jibun=String(url.searchParams.get('jibun')||''),tradeYear=String(url.searchParams.get('buildYear')||'');
-  const lat=Number(url.searchParams.get('lat')),lng=Number(url.searchParams.get('lng'));
+  // 좌표 파라미터가 없을 때 Number(null)=0이 되지 않도록 값이 있을 때만 숫자로 바꿉니다.
+  const lat=url.searchParams.get('lat')?Number(url.searchParams.get('lat')):NaN,lng=url.searchParams.get('lng')?Number(url.searchParams.get('lng')):NaN;
   const region=REGIONS.find(item=>item.code===code);if(!region||!name||name.length>100)return json(res,400,{error:'단지 정보를 확인할 수 없습니다.'});
   const [info,nearby]=await Promise.all([
     resolveComplexInfo(region,{name,dong,jibun},tradeYear).catch(error=>({buildYear:/^\d{4}$/.test(tradeYear)?tradeYear:null,households:null,parkingTotal:null,parkingPerHousehold:null,heating:null,infoMessage:error.message||'단지 기본정보를 불러오지 못했습니다.',failed:true})),
