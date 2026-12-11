@@ -14,6 +14,9 @@ const ENDPOINT = 'https://apis.data.go.kr/1613000/RTMSDataSvcAptTrade/getRTMSDat
 const RENT_ENDPOINT = 'https://apis.data.go.kr/1613000/RTMSDataSvcAptRent/getRTMSDataSvcAptRent';
 const APT_LIST_ENDPOINT = 'https://apis.data.go.kr/1613000/AptListService4/getSigunguAptList4';
 const APT_BASIS_ENDPOINT = 'https://apis.data.go.kr/1613000/AptBasisInfoServiceV5/getAphusBassInfoV5';
+const APT_DETAIL_ENDPOINT = 'https://apis.data.go.kr/1613000/AptBasisInfoServiceV5/getAphusDtlInfoV5';
+// 전고점 계산에 쓰는 과거 실거래 시작월(이 달부터의 최고가를 '전고점'으로 봅니다).
+const PEAK_SINCE = '202001';
 const SUPABASE_URL = (process.env.SUPABASE_URL || '').replace(/\/$/, '');
 const SUPABASE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
 const CACHE_TABLE = process.env.SUPABASE_CACHE_TABLE || 'api_cache';
@@ -56,10 +59,15 @@ function cacheTtl(key) {
     const last = new Date(now.getFullYear(),now.getMonth()-1,1);
     const lastMonth = `${last.getFullYear()}${String(last.getMonth()+1).padStart(2,'0')}`;
     // Current and previous month reports change infrequently; avoid a new MOLIT call every hour.
-    return month === currentMonth || month === lastMonth ? 6*60*60_000 : 7*24*60*60_000;
+    if (month === currentMonth || month === lastMonth) return 6*60*60_000;
+    // 6개월 지난 신고 자료는 거의 바뀌지 않으므로 오래 보관해 전고점 계산 때 API를 다시 부르지 않습니다.
+    const old=new Date(now.getFullYear(),now.getMonth()-6,1),oldMonth=`${old.getFullYear()}${String(old.getMonth()+1).padStart(2,'0')}`;
+    return month < oldMonth ? 90*24*60*60_000 : 7*24*60*60_000;
   }
   if (key.startsWith('apt-list:')) return 7*24*60*60_000;
   if (key.startsWith('apt-basis:')) return 7*24*60*60_000;
+  if (key.startsWith('apt-detail:')||key.startsWith('complex-info:')||key.startsWith('peaks:')) return 30*24*60*60_000;
+  if (key.startsWith('nearby:')) return 180*24*60*60_000;
   if (key.startsWith('rankings:weekly:')) return 30*24*60*60_000;
   return 24*60*60_000;
 }
@@ -440,6 +448,89 @@ async function attachHouseholds(sigunguCode,items) {
     return {status:error.code==='KAPT_NOT_AUTHORIZED'?'authorization-required':'unavailable',message:error.message||'공동주택 세대수 정보를 불러오지 못했습니다.'};
   }
 }
+async function requestAptDetail(kaptCode) {
+  return getOrLoad(`apt-detail:${kaptCode}`,async()=>{
+    const result=await requestAptXml(APT_DETAIL_ENDPOINT,{kaptCode});
+    return result.items[0]||null;
+  });
+}
+const numberField=(row,...names)=>{const text=String(field(row,...names)||'').replace(/,/g,'');const value=Number(text);return text&&Number.isFinite(value)?value:null;};
+// 단지 기본정보(준공년도·세대수·주차·난방). K-apt 목록에서 단지를 찾아 기본·상세 정보를 합치고 Supabase에 30일 캐시합니다.
+async function resolveComplexInfo(region,{name,dong,jibun},tradeYear=''){
+  const fallbackYear=/^\d{4}$/.test(String(tradeYear))?String(tradeYear):null;
+  if(!APT_INFO_KEY)return {buildYear:fallbackYear,households:null,parkingTotal:null,parkingPerHousehold:null,heating:null,infoMessage:'공동주택 기본정보 API 키가 설정되지 않았습니다.'};
+  const key=`complex-info:v1:${[region.code,normalizedName(name),normalizedName(dong),normalizedName(jibun)].join('|')}`;
+  const info=await getOrLoad(key,async()=>{
+    const list=await requestAptList(region.code),matches=list.filter(row=>normalizedName(field(row,'kaptName'))===normalizedName(name)&&(!field(row,'as3')||normalizedName(field(row,'as3'))===normalizedName(dong))),codes=matches.map(row=>field(row,'kaptCode')).filter(Boolean);
+    const basic=[];for(let i=0;i<codes.length;i+=5){const rows=await Promise.all(codes.slice(i,i+5).map(async kaptCode=>({kaptCode,info:await requestAptBasis(kaptCode)})));basic.push(...rows.filter(row=>row.info));}
+    const jibunKey=normalizedName(jibun);let chosen=basic.filter(row=>jibunKey&&field(row.info,'kaptAddr')&&normalizedName(field(row.info,'kaptAddr')).includes(jibunKey));if(chosen.length!==1&&basic.length===1)chosen=basic;
+    if(chosen.length!==1)return {kaptCode:null,buildYear:null,households:null,parkingTotal:null,parkingPerHousehold:null,heating:null,infoMessage:basic.length?'단지 기본정보를 명확히 연결하지 못했습니다.':'등록된 공동주택 기본정보가 없습니다.'};
+    const {kaptCode,info:base}=chosen[0];let detail=null;try{detail=await requestAptDetail(kaptCode);}catch(error){console.warn('K-apt detail failed:',kaptCode,error.message);}
+    const households=numberField(base,'kaptdaCnt','householdCount'),used=String(field(base,'kaptUsedate','useDate')||'');
+    const ground=detail?numberField(detail,'kaptdPcnt'):null,under=detail?numberField(detail,'kaptdPcntu'):null,parkingTotal=ground===null&&under===null?null:(ground||0)+(under||0);
+    return {kaptCode,buildYear:/^\d{4}/.test(used)?used.slice(0,4):null,households,parkingTotal,parkingPerHousehold:parkingTotal&&households?Math.round(parkingTotal/households*100)/100:null,heating:String(field(base,'codeHeatNm')||'').trim()||null,infoMessage:null};
+  });
+  return {...info,buildYear:info.buildYear||fallbackYear};
+}
+// 가장 가까운 지하철역(SW8)과 초등학교(SC4). 카카오 로컬 카테고리 검색 결과를 단지별로 1회만 조회해 180일 캐시합니다.
+const WALK_METERS_PER_MIN=67;
+async function kakaoCategory(code,{lat,lng},radius,size=15){
+  const endpoint=new URL('https://dapi.kakao.com/v2/local/search/category.json');
+  endpoint.searchParams.set('category_group_code',code);endpoint.searchParams.set('x',String(lng));endpoint.searchParams.set('y',String(lat));endpoint.searchParams.set('radius',String(radius));endpoint.searchParams.set('sort','distance');endpoint.searchParams.set('size',String(size));
+  const response=await fetch(endpoint,{headers:{Authorization:`KakaoAK ${KAKAO_REST_API_KEY}`},signal:AbortSignal.timeout(6000)});
+  if(!response.ok)throw new Error(`카카오 카테고리 검색 오류 (HTTP ${response.status})`);
+  return (await response.json()).documents||[];
+}
+async function getComplexNearby(region,{name,dong,jibun},coords){
+  if(!KAKAO_REST_API_KEY)return null;
+  const key=`nearby:v1:${[region.code,normalizedName(name),normalizedName(dong),normalizedName(jibun)].join('|')}`;
+  const cached=await getCache(key);if(cached!==undefined)return cached;
+  let point=coords&&Number.isFinite(coords.lat)&&Number.isFinite(coords.lng)?coords:await geocodeComplex({code:region.code,name,dong,jibun});
+  if(!point)return null;
+  return getOrLoad(key,async()=>{
+    const [stations,schools]=await Promise.all([kakaoCategory('SW8',point,2000,1),kakaoCategory('SC4',point,1500,15)]);
+    const pick=place=>place?{name:place.place_name,distance:Number(place.distance)||0,walkMin:Math.max(1,Math.ceil((Number(place.distance)||0)/WALK_METERS_PER_MIN))}:null;
+    const school=schools.find(place=>/초등학교$/.test(String(place.place_name||'').trim())&&!/병설|유치원/.test(place.place_name));
+    return {station:pick(stations[0]),school:pick(school),checkedAt:new Date().toISOString()};
+  });
+}
+// 지역 단위 전고점 요약: PEAK_SINCE부터 6개월 전까지의 거래로 단지·전용면적(정수 ㎡)별 최고가와 그 이후 최저가를 계산해 30일 캐시합니다.
+// 최근 6개월은 일반 조회 자료와 합쳐서 판단합니다.
+function monthsFrom(startYm,endYm){const months=[];let y=Number(startYm.slice(0,4)),m=Number(startYm.slice(4));while(`${y}${String(m).padStart(2,'0')}`<=endYm){months.push(`${y}${String(m).padStart(2,'0')}`);if(++m===13){m=1;y++;}}return months;}
+function peakHistoryEnd(){const recent=recentMonthRange(7);return recent[0];}
+const areaKeyOf=area=>String(Math.round(Number(area)));
+const peakComplexKey=item=>[normalizedName(item.apartment||item.name),normalizedName(item.dong),normalizedName(item.jibun)].join('|');
+async function getRegionPeaks(code){
+  return getOrLoad(`peaks:v1:${code}:${PEAK_SINCE}`,async()=>{
+    const region=REGIONS.find(item=>item.code===code);if(!region)throw new Error('지역을 찾을 수 없습니다.');
+    const months=monthsFrom(PEAK_SINCE,peakHistoryEnd()),stats={failed:0,stale:0,missing:0,lastError:''};
+    const pages=await Promise.all(months.map(month=>requestMonthForRanking(code,month,stats)));
+    if(stats.missing>months.length*.2)throw new Error(`전고점 원자료 부족: ${stats.missing}/${months.length}개월 (${stats.lastError})`);
+    const groups=new Map();
+    for(const row of pages.flat()){const item=normalize(row,region);if(item.canceled||!item.apartment||!Number.isFinite(item.amountManwon)||!Number.isFinite(item.area))continue;const key=`${peakComplexKey(item)}|${areaKeyOf(item.area)}`;if(!groups.has(key))groups.set(key,[]);groups.get(key).push(item);}
+    const peaks={};
+    for(const [key,rows] of groups){rows.sort((a,b)=>a.date.localeCompare(b.date));let peak=rows[0],trough=null;for(const row of rows){if(row.amountManwon>=peak.amountManwon){peak=row;trough=null;}else if(!trough||row.amountManwon<trough.amountManwon)trough=row;}peaks[key]=[peak.amountManwon,peak.date,trough?trough.amountManwon:null,trough?trough.date:null];}
+    return {since:PEAK_SINCE,until:months.at(-1),generatedAt:new Date().toISOString(),peaks};
+  });
+}
+// 과거 요약(summary)과 최근 거래(rows, 날짜순 무관)를 합쳐 전고점·이후 저점·최근가를 계산합니다.
+function combinePeak(summary,rows){
+  const sorted=rows.filter(row=>Number.isFinite(row.amountManwon)).sort((a,b)=>a.date.localeCompare(b.date));if(!sorted.length)return null;
+  const latest=sorted.at(-1);let peak=summary?{amount:summary[0],date:summary[1]}:null,trough=summary&&summary[2]!=null?{amount:summary[2],date:summary[3]}:null;
+  for(const row of sorted.slice(0,-1)){if(!peak||row.amountManwon>=peak.amount){peak={amount:row.amountManwon,date:row.date};trough=null;}else if(!trough||row.amountManwon<trough.amount)trough={amount:row.amountManwon,date:row.date};}
+  if(!peak)return null;
+  const change=latest.amountManwon/peak.amount-1,recovery=trough&&trough.amount<peak.amount&&latest.amountManwon<peak.amount?Math.max(0,(latest.amountManwon-trough.amount)/(peak.amount-trough.amount)):null;
+  return {latest,peak,trough,change,recovery,newHigh:latest.amountManwon>=peak.amount};
+}
+async function getComplexPeak(res,url){
+  const code=String(url.searchParams.get('code')||''),name=String(url.searchParams.get('name')||''),dong=String(url.searchParams.get('dong')||''),jibun=String(url.searchParams.get('jibun')||'');
+  if(!REGIONS.some(item=>item.code===code)||!name||name.length>100)return json(res,400,{error:'단지 정보를 확인할 수 없습니다.'});
+  try{
+    const summary=await getRegionPeaks(code),prefix=`${peakComplexKey({name,dong,jibun})}|`,areas={};
+    for(const [key,value] of Object.entries(summary.peaks))if(key.startsWith(prefix))areas[key.slice(prefix.length)]=value;
+    return json(res,200,{since:summary.since,until:summary.until,areas},'public, s-maxage=21600, stale-while-revalidate=86400');
+  }catch(error){return json(res,503,{error:'전고점 자료를 준비하고 있습니다. 잠시 후 다시 시도해 주세요.',detail:error.message});}
+}
 function monthsBetween(from, to) {
   const [fy,fm] = from.split('-').map(Number), [ty,tm] = to.split('-').map(Number);
   if (!fy || !fm || !ty || !tm || from > to) throw new Error('조회 기간을 확인해 주세요.');
@@ -469,17 +560,49 @@ function renderSeoHtml(req,region,complexSlug,allItems,selection={}){
   const tradeRows=top.map(item=>`<li><time datetime="${htmlEscape(item.date)}">${htmlEscape(item.date)}</time><strong>${formatAmount(item.amountManwon)}</strong><span>${item.area?`${item.area.toFixed(2)}㎡`:''} · ${htmlEscape(item.floor||'층 정보 없음')}층</span></li>`).join('');
   const validItems=allItems.filter(item=>!item.canceled&&Number.isFinite(item.amountManwon)),average=validItems.length?Math.round(validItems.reduce((sum,item)=>sum+item.amountManwon,0)/validItems.length):null,complexCount=new Set(validItems.map(item=>[item.apartment,item.dong,item.jibun].join('|'))).size;
   const summary=`<div class="seo-summary"><div><strong>${validItems.length.toLocaleString('ko-KR')}</strong><span>최근 3개월 거래</span></div><div><strong>${complexCount.toLocaleString('ko-KR')}</strong><span>거래 단지</span></div><div><strong>${formatAmount(average)}</strong><span>평균 매매가</span></div></div>`;
-  const seoContent=target?`<section class="seo-copy"><p class="eyebrow">${htmlEscape(region.sido)} ${htmlEscape(region.sigungu)} · 최근 3개월</p><h2>${htmlEscape(target.name)} 아파트 실거래가</h2><p>${htmlEscape(desc)} 자료 기간: ${htmlEscape(months)}. 거래 신고 시점과 해제 여부에 따라 실제 현황과 다를 수 있습니다.</p>${summary}${renderSeoCuration(selection.curationSnapshot)}<h3>최근 신고 거래</h3>${tradeRows?`<ul class="seo-trades">${tradeRows}</ul>`:'<p>선택한 기간에 공개된 거래가 없습니다.</p>'}<a class="seo-backlink" href="${regionSeoPath(region)}">${htmlEscape(region.sigungu)} 다른 단지 보기</a></section>`:`<section class="seo-copy"><p class="eyebrow">HOMUCH · ${htmlEscape(months)}</p><h2>${htmlEscape(region.sido)} ${htmlEscape(region.sigungu)} 아파트 실거래</h2><p>${htmlEscape(desc)} 최근 3개월에 신고된 거래와 거래 건수 기준 주요 단지를 제공합니다.</p>${summary}${renderSeoCuration(selection.curationSnapshot)}<h3>거래 많은 단지</h3>${complexLinks?`<ul class="seo-complex-links">${complexLinks}</ul>`:'<p>아직 공개된 최근 거래 자료가 없습니다.</p>'}</section>`;
+  const seoContent=target?`<section class="seo-copy"><p class="eyebrow">${htmlEscape(region.sido)} ${htmlEscape(region.sigungu)} · 최근 3개월</p><h2>${htmlEscape(target.name)} 아파트 실거래가</h2><p>${htmlEscape(desc)} 자료 기간: ${htmlEscape(months)}. 거래 신고 시점과 해제 여부에 따라 실제 현황과 다를 수 있습니다.</p>${summary}${renderSeoComplexExtras(target,selection.extras)}${renderSeoCuration(selection.curationSnapshot)}<h3>최근 신고 거래</h3>${tradeRows?`<ul class="seo-trades">${tradeRows}</ul>`:'<p>선택한 기간에 공개된 거래가 없습니다.</p>'}<a class="seo-backlink" href="${regionSeoPath(region)}">${htmlEscape(region.sigungu)} 다른 단지 보기</a></section>`:`<section class="seo-copy"><p class="eyebrow">HOMUCH · ${htmlEscape(months)}</p><h2>${htmlEscape(region.sido)} ${htmlEscape(region.sigungu)} 아파트 실거래</h2><p>${htmlEscape(desc)} 최근 3개월에 신고된 거래와 거래 건수 기준 주요 단지를 제공합니다.</p>${summary}${renderSeoCuration(selection.curationSnapshot)}<h3>거래 많은 단지</h3>${complexLinks?`<ul class="seo-complex-links">${complexLinks}</ul>`:'<p>아직 공개된 최근 거래 자료가 없습니다.</p>'}</section>`;
   const bootstrap=JSON.stringify({code:region.code,complexName:target?.name||selection.name||null,complexDong:target?.dong||selection.dong||null}).replace(/</g,'\\u003c');
   const template=fs.readFileSync(path.join(ROOT,'public','index.html'),'utf8');
-  const meta=`<link rel="canonical" href="${base}${targetPath}"><meta name="robots" content="index,follow"><script id="seoBootstrap" type="application/json">${bootstrap}</script>`;
+  const meta=`<link rel="canonical" href="${base}${targetPath}"><meta name="robots" content="index,follow"><script id="seoBootstrap" type="application/json">${bootstrap}</script>${seoJsonLd(region,target,selection.extras)}`;
   return template.replace(/<title>[\s\S]*?<\/title>/,`<title>${htmlEscape(title)}</title>`).replace(/<meta name="description" content="[^"]*">/,`<meta name="description" content="${htmlEscape(desc)}">`).replace(/<meta property="og:title" content="[^"]*">/,`<meta property="og:title" content="${htmlEscape(title)}">`).replace(/<meta property="og:description" content="[^"]*">/,`<meta property="og:description" content="${htmlEscape(desc)}">`).replace(/<meta property="og:url" content="[^"]*">/,`<meta property="og:url" content="${base}${targetPath}">`).replace(/<meta name="twitter:title" content="[^"]*">/,`<meta name="twitter:title" content="${htmlEscape(title)}">`).replace(/<meta name="twitter:description" content="[^"]*">/,`<meta name="twitter:description" content="${htmlEscape(desc)}">`).replace('</head>',`${meta}</head>`).replace('<section id="seoLanding" class="seo-landing hidden"></section>',seoContent);
+}
+// 단지 페이지 SSR: 기본정보·주변 역/초등학교·전고점 대비를 초기 HTML에 넣고 구조화 데이터(JSON-LD)를 함께 출력합니다.
+function renderSeoComplexExtras(target,extras){
+  if(!target||!extras)return '';
+  const {info,nearby,peak}=extras,parts=[];
+  if(info?.buildYear)parts.push(['준공년도',`${info.buildYear}년`]);
+  if(info?.households)parts.push(['총 세대수',`${Number(info.households).toLocaleString('ko-KR')}세대`]);
+  if(info?.parkingPerHousehold)parts.push(['세대당 주차',`${info.parkingPerHousehold.toFixed(2)}대`]);
+  if(info?.heating)parts.push(['난방방식',info.heating]);
+  const near=[nearby?.station&&`${nearby.station.name} 도보 약 ${nearby.station.walkMin}분`,nearby?.school&&`${nearby.school.name} 도보 약 ${nearby.school.walkMin}분`].filter(Boolean).join(' · ');
+  const peakText=peak?(peak.newHigh?`최근 거래가 ${formatAmount(peak.latest.amountManwon)}로 ${peak.since} 이후 최고가입니다.`:`전고점 대비 ${(peak.change*100).toFixed(1)}% (최고가 ${formatAmount(peak.peak.amount)} · ${peak.peak.date.slice(0,7).replace('-','.')}, 전용 ${peak.area}㎡ 기준)`):'';
+  if(!parts.length&&!near&&!peakText)return '';
+  return `<section class="seo-complex-info"><h3>단지 기본정보</h3>${parts.length?`<dl>${parts.map(([k,v])=>`<div><dt>${k}</dt><dd>${htmlEscape(v)}</dd></div>`).join('')}</dl>`:''}${near?`<p>주변: ${htmlEscape(near)} (직선거리 기준 추정)</p>`:''}${peakText?`<p>${htmlEscape(peakText)}</p>`:''}</section>`;
+}
+function seoJsonLd(region,target,extras){
+  if(!target)return '';
+  const data={'@context':'https://schema.org','@type':'Residence',name:target.name,address:{'@type':'PostalAddress',addressCountry:'KR',addressRegion:region.sido,addressLocality:region.sigungu,streetAddress:[target.dong,target.jibun].filter(Boolean).join(' ')}};
+  if(extras?.info?.households)data.numberOfAccommodationUnits=extras.info.households;
+  if(extras?.info?.buildYear)data.yearBuilt=Number(extras.info.buildYear);
+  return `<script type="application/ld+json">${JSON.stringify(data).replace(/</g,'\\u003c')}</script>`;
 }
 function formatAmount(value){if(value==null)return '—';const amount=Number(value);return amount>=10000?`${new Intl.NumberFormat('ko-KR',{maximumFractionDigits:1}).format(Math.round(amount/1000)/10)}억`:`${new Intl.NumberFormat('ko-KR').format(amount)}만원`;}
 function renderSeoCuration(snapshot){
   const districts=snapshot?.curation?.regionHighlightsByRatio||[],popular=snapshot?.curation?.popular84?.all||snapshot?.curation?.popular84?.['20down']||[];
   if(!districts.length&&!popular.length)return '';
   return `<section class="seo-curation"><h3>최근 아파트 흐름</h3>${districts.length?`<p>신고가 집중 지역: ${districts.slice(0,3).map(item=>`${htmlEscape(item.sigungu)} ${Math.round(item.ratio*100)}%`).join(' · ')}</p>`:''}${popular.length?`<p>84㎡ 인기 단지: ${popular.slice(0,3).map(item=>`${htmlEscape(item.name)} (${item.count}건)`).join(' · ')}</p>`:''}</section>`;
+}
+// SSR이 느려지지 않도록 각 조회는 최대 3.5초만 기다리고, 전고점 요약은 캐시에 있을 때만 씁니다(없으면 백그라운드로 준비).
+async function loadSeoComplexExtras(region,item,items){
+  const ref={name:item.apartment,dong:item.dong,jibun:item.jibun},within=(promise)=>Promise.race([promise.catch(()=>null),new Promise(resolve=>setTimeout(()=>resolve(null),3500))]);
+  const peakKey=`peaks:v1:${region.code}:${PEAK_SINCE}`;
+  const [info,nearby,summary]=await Promise.all([within(resolveComplexInfo(region,ref,item.buildYear)),within(getComplexNearby(region,ref,null)),getCache(peakKey).catch(()=>undefined)]);
+  if(summary===undefined)getRegionPeaks(region.code).catch(error=>console.warn('Background peak build failed:',region.code,error.message));
+  let peak=null;
+  const rows=items.filter(row=>!row.canceled&&row.apartment===item.apartment&&row.dong===item.dong&&row.jibun===item.jibun&&Number.isFinite(row.area));
+  const latest=[...rows].sort((a,b)=>b.date.localeCompare(a.date))[0];
+  if(summary&&latest){const area=areaKeyOf(latest.area),result=combinePeak(summary.peaks[`${peakComplexKey(latest)}|${area}`],rows.filter(row=>areaKeyOf(row.area)===area));if(result)peak={...result,area,since:`${summary.since.slice(0,4)}년`};}
+  return {info,nearby,peak};
 }
 async function getSeoPage(req,res,url){
   const sidoSlug=url.searchParams.get('sido')||'',sigunguSlug=url.searchParams.get('sigungu')||'',complexSlug=url.searchParams.get('complexSlug')||'',complexName=url.searchParams.get('complex')||'',complexDong=url.searchParams.get('dong')||'';
@@ -496,7 +619,9 @@ async function getSeoPage(req,res,url){
     const selected=complexName?items.find(item=>normalizeComplexSearch(item.apartment)===normalizeComplexSearch(complexName)&&(!complexDong||item.dong===complexDong)):null;
     const selectedSlug=selected?complexSeoPath(region,{name:selected.apartment,dong:selected.dong,jibun:selected.jibun}).split('/').at(-1):'';
     const curationSnapshot=await getCache('rankings:weekly:v4')||await getCache('rankings:weekly:v3')||await getStaleCache('rankings:weekly:v3');
-    const body=renderSeoHtml(req,region,complexSlug||selectedSlug,items,{name:complexName,dong:complexDong,curationSnapshot});
+    const targetItem=complex||selected;
+    const extras=targetItem?await loadSeoComplexExtras(region,targetItem,items):null;
+    const body=renderSeoHtml(req,region,complexSlug||selectedSlug,items,{name:complexName,dong:complexDong,curationSnapshot,extras});
     res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'public, s-maxage=3600, stale-while-revalidate=86400'});res.end(body);
   }catch(error){json(res,error.name==='TimeoutError'?504:502,{error:error.message||'페이지 자료를 불러오지 못했습니다.'});}
 }
@@ -592,7 +717,25 @@ async function buildWeeklyRankings(){
     const bandItems=[...popularGroups.values()].filter(item=>band==='all'||item.band===band).sort(popularSort);popular84[band]=bandItems.slice(0,10);popular84BySido[band]={};
     for(const sido of new Set(bandItems.map(item=>item.sido)))popular84BySido[band][sido]=bandItems.filter(item=>item.sido===sido).slice(0,10);
   }
-  const curation={regionHighlightsByRatio:[...regionHighlights].sort((a,b)=>b.ratio-a.ratio).slice(0,10),regionHighlightsByCount:[...regionHighlights].sort((a,b)=>b.high-a.high).slice(0,10),popular84,popular84BySido,popularCoverage:POPULAR_COVERAGE,generatedAt:new Date().toISOString()};
+  // 전고점 대비 하락률·회복률: 랭킹 지역의 과거 요약 + 최근 6개월 거래. 최근 30일 안에 거래된 50~140㎡ 단지만 봅니다.
+  const peakDrop=[],peakRecovery=[];
+  for(const {region,items} of datasets){
+    let summary=null;try{summary=await getRegionPeaks(region.code);}catch(error){console.warn('Peak summary skipped:',region.code,error.message);continue;}
+    const groups=new Map();
+    for(const item of items){if(!item.apartment||item.area<50||item.area>=140)continue;const key=`${peakComplexKey(item)}|${areaKeyOf(item.area)}`;if(!groups.has(key))groups.set(key,[]);groups.get(key).push(item);}
+    const bestDrop=new Map(),bestRecovery=new Map();
+    for(const [key,rows] of groups){
+      const result=combinePeak(summary.peaks[key],rows);if(!result||result.newHigh||result.latest.date<lastMonthSince)continue;
+      const latest=result.latest,complexId=[region.code,latest.apartment,latest.dong,latest.jibun].join('|');
+      const entry={code:region.code,sido:region.sido,sigungu:region.sigungu,name:latest.apartment,dong:latest.dong,jibun:latest.jibun,area:latest.area,amountManwon:latest.amountManwon,date:latest.date,peakManwon:result.peak.amount,peakDate:result.peak.date,troughManwon:result.trough?.amount??null,troughDate:result.trough?.date??null,changePercent:Math.round(result.change*1000)/10,recoveryPercent:result.recovery==null?null:Math.round(result.recovery*1000)/10};
+      if(result.change<=-.05&&(!bestDrop.has(complexId)||entry.changePercent<bestDrop.get(complexId).changePercent))bestDrop.set(complexId,entry);
+      if(result.recovery!=null&&result.trough&&result.trough.amount<=result.peak.amount*.9&&(!bestRecovery.has(complexId)||entry.recoveryPercent>bestRecovery.get(complexId).recoveryPercent))bestRecovery.set(complexId,entry);
+    }
+    peakDrop.push(...bestDrop.values());peakRecovery.push(...bestRecovery.values());
+  }
+  peakDrop.sort((a,b)=>a.changePercent-b.changePercent||b.date.localeCompare(a.date));
+  peakRecovery.sort((a,b)=>b.recoveryPercent-a.recoveryPercent||b.date.localeCompare(a.date));
+  const curation={peakDrop:peakDrop.slice(0,10),peakRecovery:peakRecovery.slice(0,10),peakSince:`${PEAK_SINCE.slice(0,4)}-${PEAK_SINCE.slice(4)}`,regionHighlightsByRatio:[...regionHighlights].sort((a,b)=>b.ratio-a.ratio).slice(0,10),regionHighlightsByCount:[...regionHighlights].sort((a,b)=>b.high-a.high).slice(0,10),popular84,popular84BySido,popularCoverage:POPULAR_COVERAGE,generatedAt:new Date().toISOString()};
   const directory=new Map(),searchMonths=new Set(recentMonthRange(3).map(month=>`${month.slice(0,4)}-${month.slice(4)}`));
   for(const {region,items} of datasets)for(const item of items){
     if(!item.apartment||!searchMonths.has(item.date.slice(0,7)))continue;
@@ -689,7 +832,7 @@ async function getRankings(res){
   return json(res,200,{...snapshot,stale,updating:Boolean(weeklyRankingRefresh)||canRefresh||(!snapshot.curation&&Boolean(process.env.RAILWAY_SERVICE_ID)),refreshMessage:weeklyRankingError||undefined},'no-store');
 }
 // 가격대별 인기 단지 구간(만원 기준, 서로 겹치지 않음): 5억 이하 / 5~10억 / 10~15억 / 15~20억 / 20~30억 / 30억 이상.
-const POPULAR_BANDS=['5down','5to10','10to15','15to20','20to30','30up'],POPULAR_COVERAGE='nationwide-v2-bands';
+const POPULAR_BANDS=['5down','5to10','10to15','15to20','20to30','30up'],POPULAR_COVERAGE='nationwide-v3-peaks';
 function popularBandOf(amount){return amount<=50000?'5down':amount<=100000?'5to10':amount<=150000?'10to15':amount<=200000?'15to20':amount<300000?'20to30':'30up';}
 function mapCandidates(snapshot,{code='',area='all',band='all'}={}){
   const popularRows=snapshot.curation?.popular84?.[band]||snapshot.curation?.popular84?.all||snapshot.curation?.popular84?.['20down']||[];
@@ -747,17 +890,15 @@ async function getMapPoints(res,url){
   return json(res,200,{ready:true,points:visiblePoints,total:visiblePoints.length,configured:Boolean(KAKAO_MAP_JS_KEY),geocodingConfigured:Boolean(KAKAO_REST_API_KEY),geocodeFailure:mapGeocodeFailure||undefined,generatedAt:snapshot.generatedAt},'public, s-maxage=180, stale-while-revalidate=600');
 }
 async function getMapComplexDetails(res,url){
-  const code=String(url.searchParams.get('code')||''),name=String(url.searchParams.get('name')||''),dong=String(url.searchParams.get('dong')||''),jibun=normalizedName(url.searchParams.get('jibun')||''),tradeYear=String(url.searchParams.get('buildYear')||'');
+  const code=String(url.searchParams.get('code')||''),name=String(url.searchParams.get('name')||''),dong=String(url.searchParams.get('dong')||''),jibun=String(url.searchParams.get('jibun')||''),tradeYear=String(url.searchParams.get('buildYear')||'');
+  const lat=Number(url.searchParams.get('lat')),lng=Number(url.searchParams.get('lng'));
   const region=REGIONS.find(item=>item.code===code);if(!region||!name||name.length>100)return json(res,400,{error:'단지 정보를 확인할 수 없습니다.'});
-  if(!APT_INFO_KEY)return json(res,200,{buildYear:/^\d{4}$/.test(tradeYear)?tradeYear:null,households:null,infoMessage:'공동주택 기본정보 API 키가 설정되지 않았습니다.'});
-  try{
-    const list=await requestAptList(code),matches=list.filter(row=>normalizedName(field(row,'kaptName'))===normalizedName(name)&&(!field(row,'as3')||normalizedName(field(row,'as3'))===normalizedName(dong))),codes=matches.map(row=>field(row,'kaptCode')).filter(Boolean);
-    const basic=[];for(let i=0;i<codes.length;i+=5){const rows=await Promise.all(codes.slice(i,i+5).map(async kaptCode=>({kaptCode,info:await requestAptBasis(kaptCode)})));basic.push(...rows.filter(row=>row.info));}
-    let chosen=basic.filter(row=>jibun&&field(row.info,'kaptAddr')&&normalizedName(field(row.info,'kaptAddr')).includes(jibun));if(chosen.length!==1&&basic.length===1)chosen=basic;
-    const info=chosen.length===1?chosen[0].info:null,householdText=info?field(info,'kaptdaCnt','householdCount'):'';const households=householdText?Number(householdText.replace(/,/g,'')):null;
-    const used=info?field(info,'kaptUsedate','useDate'):'';const constructionYear=/^\d{4}/.test(used)?used.slice(0,4):(/^\d{4}$/.test(tradeYear)?tradeYear:null);
-    return json(res,200,{buildYear:constructionYear,households:Number.isFinite(households)?households:null,infoMessage:info?null:(basic.length?'단지 기본정보를 명확히 연결하지 못했습니다.':'등록된 공동주택 기본정보가 없습니다.')},'public, s-maxage=3600, stale-while-revalidate=86400');
-  }catch(error){return json(res,502,{buildYear:/^\d{4}$/.test(tradeYear)?tradeYear:null,households:null,infoMessage:error.message||'단지 기본정보를 불러오지 못했습니다.'});}
+  const [info,nearby]=await Promise.all([
+    resolveComplexInfo(region,{name,dong,jibun},tradeYear).catch(error=>({buildYear:/^\d{4}$/.test(tradeYear)?tradeYear:null,households:null,parkingTotal:null,parkingPerHousehold:null,heating:null,infoMessage:error.message||'단지 기본정보를 불러오지 못했습니다.',failed:true})),
+    getComplexNearby(region,{name,dong,jibun},Number.isFinite(lat)&&Number.isFinite(lng)?{lat,lng}:null).catch(error=>{console.warn('Nearby lookup failed:',name,error.message);return null;})
+  ]);
+  const {failed,...body}=info;
+  return json(res,failed?502:200,{...body,nearby},failed?'no-store':'public, s-maxage=3600, stale-while-revalidate=86400');
 }
 async function refreshNationalMapCache(){
   if(nationalMapRefresh)return nationalMapRefresh;
@@ -792,9 +933,19 @@ async function updateRankings(req,res){
   try{const snapshot=await refreshWeeklyRankings();return json(res,200,{ok:true,generatedAt:snapshot.generatedAt,rankingCounts:Object.fromEntries(Object.entries(snapshot.rankings).map(([key,list])=>[key,list.length]))});}
   catch(error){console.error('Weekly ranking update failed:',error.message);return json(res,error.code==='DAILY_BUDGET'?429:502,{error:error.message||'주간 랭킹 갱신에 실패했습니다.'});}
 }
-function formatSitemap(){
-  const urls=REGIONS.map(region=>`<url><loc>https://homuch.com${regionSeoPath(region)}</loc></url>`).join('');
-  return `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>https://homuch.com/</loc></url><url><loc>https://homuch.com/terms</loc></url><url><loc>https://homuch.com/privacy</loc></url>${urls}</urlset>`;
+// 사이트맵: 홈·약관·지역 페이지와 함께 최근 거래·랭킹에 오른 주요 단지 페이지를 넣습니다(최대 5,000개).
+async function formatSitemap(){
+  const urls=new Set(['https://homuch.com/','https://homuch.com/terms','https://homuch.com/privacy',...REGIONS.map(region=>`https://homuch.com${regionSeoPath(region)}`)]);
+  const add=item=>{const region=REGIONS.find(row=>row.code===item.code);if(region&&item.name)urls.add(`https://homuch.com${complexSeoPath(region,{name:item.name,dong:item.dong,jibun:item.jibun})}`);};
+  try{
+    const snapshot=await getCache('rankings:weekly:v4')||await getStaleCache('rankings:weekly:v4');
+    for(const list of Object.values(snapshot?.rankings||{}))(list||[]).forEach(add);
+    for(const list of Object.values(snapshot?.curation?.popular84||{}))(list||[]).forEach(add);
+    [...(snapshot?.curation?.peakDrop||[]),...(snapshot?.curation?.peakRecovery||[])].forEach(add);
+    const directory=await getCache('complex-search:recent:v1')||await getStaleCache('complex-search:recent:v1')||[];
+    for(const item of directory){if(urls.size>=5000)break;if(item.url)urls.add(`https://homuch.com${item.url}`);else add(item);}
+  }catch(error){console.warn('Sitemap complex pages skipped:',error.message);}
+  return `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${[...urls].slice(0,5000).map(loc=>`<url><loc>${htmlEscape(loc)}</loc></url>`).join('')}</urlset>`;
 }
 function json(res,status,body,cacheControl='no-store') { res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':cacheControl}); res.end(JSON.stringify(body)); }
 async function handleRequest(req,res) {
@@ -809,6 +960,7 @@ async function handleRequest(req,res) {
   if(req.method==='GET'&&url.pathname==='/api/complex-search')return searchComplexDirectory(res,url);
   if(req.method==='GET'&&url.pathname==='/api/map-config')return getMapConfig(res);
   if(req.method==='GET'&&url.pathname==='/api/map-complex')return getMapComplexDetails(res,url);
+  if(req.method==='GET'&&url.pathname==='/api/complex-peak')return getComplexPeak(res,url);
   if(req.method==='GET'&&url.pathname==='/api/map-points')return getMapPoints(res,url);
   if(req.method==='GET'){
     const segments=url.pathname.split('/').filter(Boolean).map(segment=>{try{return decodeURIComponent(segment);}catch{return segment;}});
@@ -822,7 +974,7 @@ async function handleRequest(req,res) {
   }
   if(req.method==='GET'&&url.pathname==='/api/rankings')return getRankings(res);
   if(req.method==='GET'&&url.pathname==='/api/rankings-cron')return updateRankings(req,res);
-  if(req.method==='GET'&&(url.pathname==='/sitemap.xml'||url.pathname==='/api/sitemap')){res.writeHead(200,{'Content-Type':'application/xml; charset=utf-8','Cache-Control':'public, s-maxage=86400'});return res.end(formatSitemap());}
+  if(req.method==='GET'&&(url.pathname==='/sitemap.xml'||url.pathname==='/api/sitemap')){const xml=await formatSitemap();res.writeHead(200,{'Content-Type':'application/xml; charset=utf-8','Cache-Control':'public, s-maxage=86400'});return res.end(xml);}
   if (req.method === 'GET' && url.pathname === '/api/regions') {
     return json(res,200,REGIONS,'public, s-maxage=86400, stale-while-revalidate=604800');
   }

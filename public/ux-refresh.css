@@ -184,3 +184,49 @@ th .term-help::after{bottom:auto;top:calc(100% + 8px)}
 .brand .brand-copy strong,.footer-brand strong{color:#001E3D}
 .brand-copy small{color:#001E3D;letter-spacing:.6px}
 .brand-copy small em{font-style:normal;color:#FF4B00}
+
+/* ── 단지 상세 정보(기본정보·주변·전고점) ── */
+.complex-info{display:grid;gap:8px;margin:0 0 14px;padding:12px 14px;border:1px solid #ece7df;border-radius:12px;background:#fff;font-size:13px;color:#3f3d38;min-width:0}
+.complex-info-facts,.complex-info-near,.complex-info-peak{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;min-width:0}
+.complex-info-facts>span{position:relative;font-weight:600;color:#1a1a19}
+.complex-info-facts>span+span::before{content:'';position:absolute;left:-7px;top:50%;width:3px;height:3px;border-radius:50%;background:#c9c3b8;transform:translateY(-50%)}
+.complex-info .muted{color:#8a867d;font-weight:500}
+.complex-info-near span{display:inline-flex;gap:5px;align-items:baseline;overflow-wrap:anywhere}
+.complex-info-near b{padding:1px 6px;border-radius:6px;background:#eef2f7;color:#001E3D;font-size:11px;font-weight:700}
+.complex-info-near small{color:#9a958b;font-size:11px}
+.complex-share{margin-left:auto;min-height:30px;padding:0 11px;border:1px solid #e3ddd3;border-radius:999px;background:#fff;color:#57544c;font:inherit;font-size:12px;font-weight:600;cursor:pointer}
+.complex-share:hover{border-color:#d95d39;color:#c04a28}
+.peak-chip{display:inline-flex;align-items:center;min-height:24px;padding:0 9px;border-radius:999px;background:#eef2f7;color:#001E3D;font-size:12px;font-weight:800;white-space:nowrap}
+.peak-chip.is-drop{background:#e9f0fb;color:#1f56b5}
+.peak-chip.is-high{background:#fdece5;color:#c04a28}
+.complex-info-peak>span:last-child,.peak-badge>span:last-child{color:#5f5c55;font-size:12px;overflow-wrap:anywhere}
+.peak-badge{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin:0 0 10px;font-size:12px}
+.peak-down{color:#1f56b5}.peak-up{color:#c04a28}
+.curation-list li .curation-value small{display:block;color:#8a867d;font-size:10px;font-weight:500;text-align:right}
+.curation-list li .curation-value b{font-size:12px}
+/* 지도 팝업 추가 정보 */
+.map-popup [hidden]{display:none!important}
+.map-popup-near{margin:8px 0 0;padding-top:8px;border-top:1px solid #ffffff1f;color:#d9d6cf;font-size:11px;line-height:1.5}
+/* 예산 맞춤 */
+.budget-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:10px}
+.budget-form label{display:grid;gap:4px;min-width:0;color:#6b6a65;font-size:11px;font-weight:600}
+.budget-form .budget-cash{grid-column:1/-1}
+.budget-form select,.budget-form input{width:100%;min-width:0;min-height:36px;padding:0 9px;border:1px solid #e3ddd3;border-radius:9px;background:#fff;color:#1a1a19;font:inherit;font-size:13px}
+.budget-form .money-input{display:flex;align-items:center;gap:6px}
+.budget-form .money-input span{flex:none;color:#77756e;font-size:12px}
+.budget-submit{grid-column:1/-1;min-height:40px;border:0;border-radius:10px;background:#d95d39;color:#fff;font:inherit;font-weight:700;cursor:pointer}
+.budget-summary{margin:10px 0 0;padding:10px 12px;border-radius:10px;background:#fdf0ec;color:#3f3d38;font-size:13px;line-height:1.5}
+.budget-summary strong{color:#c04a28}.budget-summary small{display:block;color:#77756e;font-size:11px}
+.budget-note{margin:8px 0 0;color:#8a867d;font-size:11px;line-height:1.55}
+.map-budget-chip{min-height:30px;padding:0 11px;border:1px solid #f4d2c6;border-radius:999px;background:#fdf0ec;color:#c04a28;font:inherit;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap}
+.complex-pin.is-over-budget{opacity:.35;filter:grayscale(1)}
+/* SSR 단지 기본정보 */
+.seo-complex-info dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;margin:12px 0}
+.seo-complex-info dl>div{padding:10px 12px;border-radius:10px;background:#f7f5f1}
+.seo-complex-info dt{color:#77756e;font-size:12px}.seo-complex-info dd{margin:3px 0 0;color:#1a1a19;font-weight:700}
+@media(max-width:680px){
+  .complex-info{padding:11px 12px;font-size:12px}
+  .complex-share{margin-left:0}
+  .budget-form select,.budget-form input{min-height:40px;font-size:14px}
+  .map-toolbar .map-budget-chip{order:4;width:100%}
+}

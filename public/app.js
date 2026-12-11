@@ -64,7 +64,8 @@ async function init() {
     const cities = [...new Set(state.regions.map(r => r.sido))];
     $('#sido').insertAdjacentHTML('beforeend', cities.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join(''));
   } catch { showNotice('지역 코드 목록을 불러오지 못했습니다. 페이지를 새로고침해 주세요.'); }
-  const saved=readSavedCollections();state.favorites=saved.favorites;state.recents=saved.recents;renderSavedCollections();loadRankings();
+  const saved=readSavedCollections();state.favorites=saved.favorites;state.recents=saved.recents;renderSavedCollections();loadRankings();initBudgetFinder();
+  $('#complexInfo')?.addEventListener('click',handleComplexInfoClick);
   $('#complexLookup').addEventListener('input',handleComplexLookupInput);
   $('#complexLookup').addEventListener('keydown',handleComplexLookupKeydown);
   $('#complexLookupResults').addEventListener('click',event=>{const option=event.target.closest('[data-complex-result]');if(option)openComplexSearchResult(Number(option.dataset.complexResult));const fallback=event.target.closest('[data-lookup-fallback]');if(fallback)focusRegionSearch();});
@@ -501,6 +502,7 @@ function visibleRentItems(){
 }
 function renderDetail() {
   const selected=state.complexes.find(c=>c.key===state.selectedKey);
+  renderComplexExtras(selected);
   document.querySelectorAll('.rent-summary-card').forEach(card=>card.classList.toggle('hidden',state.view!=='rent'));
   const valid=selectedItems();
   const mean=valid.length?valid.reduce((sum,t)=>sum+(t.amountManwon||0),0)/valid.length:null;
@@ -623,10 +625,18 @@ function pricePerPyeong(transaction){
 function signedAmount(value){return `${value>0?'+':value<0?'−':''}${won(Math.abs(value))}`;}
 function handleBuyerCostClick(event){const button=event.target.closest('[data-cost-price]');if(button)openBuyerCost(Number(button.dataset.costPrice),button.dataset.costName||'');}
 function openBuyerCost(price,name){$('#costPrice').value=Math.max(0,Number(price)||0);$('#buyerCostComplex').textContent=name?`${name} 거래금액을 기준으로 계산합니다.`:'실거래가를 기준으로 예상 비용을 계산합니다.';calculateBuyerCosts();$('#buyerCostDialog').showModal();}
+// 매수 비용 추정(원 단위). 계산기와 '내 예산 맞춤 단지 찾기' 역산이 같은 식을 씁니다.
+function acquisitionTaxRate(price){return price<=600_000_000?.01:price<=900_000_000?((price*2/300_000_000-3)/100):.03;}
+function estimateBuyerCost(price,{ltv=0,brokerRate=.004,loanCap=Infinity}={}){
+  const acquisitionRate=acquisitionTaxRate(price),tax=price*acquisitionRate,broker=price*brokerRate,loan=Math.min(price*ltv,loanCap);
+  return {acquisitionRate,tax,broker,loan,cash:Math.max(0,price-loan+tax+broker)};
+}
+// 보유 현금으로 살 수 있는 최대 매매가(원)를 이분 탐색으로 역산합니다(필요 현금은 매매가에 대해 단조 증가).
+function maxAffordablePrice(cash,options){let low=0,high=Math.max(cash*20,1e8);for(let i=0;i<60;i++){const mid=(low+high)/2;if(estimateBuyerCost(mid,options).cash<=cash)low=mid;else high=mid;}return low;}
 function calculateBuyerCosts(){
   const priceManwon=Number($('#costPrice').value)||0,price=priceManwon*10000,ltv=Number($('#costLtv').value)||0,rate=Number($('#costRate').value)||0,years=Number($('#costTerm').value)||30,brokerRate=(Number($('#costBrokerRate').value)||0)/100;
-  const acquisitionRate=price<=600_000_000?.01:price<=900_000_000?((price*2/300_000_000-3)/100):.03;
-  const tax=price*acquisitionRate,broker=price*brokerRate,loan=price*ltv,monthlyRate=rate/100/12,payments=years*12;
+  const {acquisitionRate,tax,broker,loan}=estimateBuyerCost(price,{ltv,brokerRate});
+  const monthlyRate=rate/100/12,payments=years*12;
   const monthly=loan===0?0:monthlyRate===0?loan/payments:loan*monthlyRate*Math.pow(1+monthlyRate,payments)/(Math.pow(1+monthlyRate,payments)-1);
   const formatWon=value=>won(Math.round(value/10000));
   $('#costTax').textContent=`${formatWon(tax)} · ${(acquisitionRate*100).toFixed(2)}%`;$('#costBroker').textContent=`${formatWon(broker)} · ${brokerRate*100}%`;
@@ -684,3 +694,87 @@ function renderTable() {
   $('#pageNumber').textContent=`${state.page} / ${pages}`;$('#prevPage').disabled=state.page<=1;$('#nextPage').disabled=state.page>=pages;
 }
 init();
+
+// ───────── 단지 상세: 기본정보·주변 역/초등학교·전고점 대비 ─────────
+const complexExtras=new Map();
+const extrasKey=complex=>[state.region?.code||'',complex.name,complex.dong,complex.jibun].join('|');
+function ensureComplexExtras(complex){
+  const key=extrasKey(complex);if(complexExtras.has(key)||!state.region?.code)return complexExtras.get(key);
+  const entry={info:null,infoState:'loading',peak:null,peakState:'loading'};complexExtras.set(key,entry);
+  const params=new URLSearchParams({code:state.region.code,name:complex.name,dong:complex.dong||'',jibun:complex.jibun||'',buildYear:complex.items.find(item=>item.buildYear)?.buildYear||''});
+  fetch(`/api/map-complex?${params}`,{headers:{Accept:'application/json'}}).then(response=>parseApiJson(response,'단지 기본정보')).then(data=>{entry.info=data;entry.infoState='done';}).catch(()=>{entry.infoState='failed';}).finally(()=>rerenderExtras(key));
+  fetch(`/api/complex-peak?${params}`,{headers:{Accept:'application/json'}}).then(async response=>{const data=await parseApiJson(response,'전고점');if(!response.ok)throw new Error(data.error);return data;}).then(data=>{entry.peak=data;entry.peakState='done';}).catch(()=>{entry.peakState='failed';}).finally(()=>rerenderExtras(key));
+  return entry;
+}
+function rerenderExtras(key){const selected=state.complexes.find(c=>c.key===state.selectedKey);if(selected&&extrasKey(selected)===key)renderComplexExtras(selected);}
+// 과거 요약 [최고가, 날짜, 이후 최저가, 날짜]와 현재 불러온 거래를 합쳐 전고점 대비 등락을 계산합니다(서버 combinePeak와 같은 규칙).
+function peakComparison(complex,peakData){
+  const rows=complex.items.filter(item=>!item.canceled&&Number.isFinite(item.amountManwon)&&Number.isFinite(item.area)&&matchesArea(item.area)).sort((a,b)=>a.date.localeCompare(b.date));
+  const latest=rows.at(-1);if(!latest)return null;
+  const area=String(Math.round(latest.area)),same=rows.filter(item=>String(Math.round(item.area))===area),summary=peakData?.areas?.[area];
+  let peak=summary?{amount:summary[0],date:summary[1]}:null;
+  for(const row of same.slice(0,-1))if(!peak||row.amountManwon>=peak.amount)peak={amount:row.amountManwon,date:row.date};
+  if(!peak)return null;
+  return {latest,area,peak,change:latest.amountManwon/peak.amount-1,newHigh:latest.amountManwon>=peak.amount,since:peakData?.since?`${peakData.since.slice(0,4)}년`:'조회 기간'};
+}
+function peakBadgeHtml(result){
+  if(!result)return '';
+  const ym=result.peak.date.slice(0,7).replace('-','.');
+  if(result.newHigh)return `<span class="peak-chip is-high">전고점 경신</span><span>최근 ${escapeHtml(won(result.latest.amountManwon))} · ${escapeHtml(result.since)} 이후 최고가 · 전용 ${escapeHtml(result.area)}㎡</span>`;
+  const pct=(result.change*100).toFixed(1);
+  return `<span class="peak-chip ${result.change<0?'is-drop':''}">전고점 대비 ${result.change<0?'':'+'}${pct}%</span><span>최고가 ${escapeHtml(won(result.peak.amount))} · ${escapeHtml(ym)} → 최근 ${escapeHtml(won(result.latest.amountManwon))} · 전용 ${escapeHtml(result.area)}㎡</span>`;
+}
+function renderComplexExtras(selected){
+  const box=$('#complexInfo'),badge=$('#peakBadge');if(!box)return;
+  if(!selected){box.classList.add('hidden');box.innerHTML='';badge?.classList.add('hidden');return;}
+  const entry=ensureComplexExtras(selected)||{infoState:'loading',peakState:'loading'},info=entry.info||{};
+  const facts=[info.buildYear&&`준공 ${info.buildYear}년`,info.households&&`${formatNumber(info.households)}세대`,Number(info.parkingPerHousehold)>0&&`주차 ${Number(info.parkingPerHousehold).toFixed(2)}대/세대`,info.heating].filter(Boolean);
+  const factsHtml=facts.length?facts.map(fact=>`<span>${escapeHtml(fact)}</span>`).join(''):`<span class="muted">${entry.infoState==='loading'?'기본정보를 확인하고 있어요':'공동주택 기본정보가 없는 단지예요'}</span>`;
+  const near=info.nearby,nearParts=[near?.station&&`<span><b>역</b>${escapeHtml(near.station.name)} 도보 약 ${near.station.walkMin}분</span>`,near?.school&&`<span><b>초등학교</b>${escapeHtml(near.school.name)} 도보 약 ${near.school.walkMin}분</span>`].filter(Boolean);
+  const peak=state.view==='sale'&&entry.peakState!=='failed'?peakComparison(selected,entry.peak):null;
+  const peakHtml=entry.peakState==='loading'?'<span class="muted">전고점을 계산하고 있어요</span>':peakBadgeHtml(peak);
+  box.classList.remove('hidden');
+  box.innerHTML=`<div class="complex-info-facts">${factsHtml}<button type="button" class="complex-share" data-share-complex>링크 복사</button></div>${nearParts.length?`<div class="complex-info-near">${nearParts.join('')}<small>직선거리 기준 추정</small></div>`:''}${peakHtml?`<div class="complex-info-peak">${peakHtml}</div>`:''}`;
+  if(badge){const html=entry.peakState==='done'&&state.view==='sale'?peakBadgeHtml(peak):'';badge.innerHTML=html;badge.classList.toggle('hidden',!html);}
+}
+function handleComplexInfoClick(event){
+  const button=event.target.closest('[data-share-complex]');if(!button)return;
+  const url=location.href,done=()=>{button.textContent='복사됨';setTimeout(()=>{button.textContent='링크 복사';},1600);};
+  if(navigator.share&&matchMedia('(pointer:coarse)').matches){navigator.share({title:document.title,url}).catch(()=>{});return;}
+  navigator.clipboard?.writeText(url).then(done).catch(()=>prompt('이 주소를 복사해 주세요.',url));
+}
+
+// ───────── 내 예산 맞춤 단지 찾기 ─────────
+let budgetRequest=0;
+function initBudgetFinder(){
+  const sido=$('#budgetSido'),sigungu=$('#budgetSigungu');if(!sido||!state.regions.length)return;
+  sido.insertAdjacentHTML('beforeend',[...new Set(state.regions.map(r=>r.sido))].map(c=>`<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join(''));
+  const fill=()=>{const list=state.regions.filter(r=>r.sido===sido.value);sigungu.innerHTML='<option value="">선택</option>'+list.map(r=>`<option value="${r.code}">${escapeHtml(r.sigungu)}</option>`).join('');sigungu.disabled=!list.length;};
+  sido.addEventListener('change',fill);
+  // 이미 조회 중인 지역이 있으면 기본값으로 채웁니다.
+  const syncFromSearch=()=>{if(sido.value||!state.region?.code)return;sido.value=state.region.sido;fill();sigungu.value=state.region.code;};
+  $('#budgetForm').addEventListener('focusin',syncFromSearch,{once:true});
+  $('#budgetForm').addEventListener('submit',runBudgetFinder);
+  $('#budgetList').addEventListener('click',event=>{const button=event.target.closest('[data-budget-index]');if(!button)return;const item=state.budgetResults?.[Number(button.dataset.budgetIndex)];if(item&&window.highlightHomuchMapComplex)window.highlightHomuchMapComplex(item,{user:true});});
+}
+async function runBudgetFinder(event){
+  event.preventDefault();
+  const cashManwon=Number($('#budgetCash').value)||0,code=$('#budgetSigungu').value,areaId=$('#budgetArea').value,ltv=Number($('#budgetLtv').value)||0,capManwon=Number($('#budgetLoanCap').value);
+  const region=state.regions.find(r=>r.code===code),summary=$('#budgetSummary'),list=$('#budgetList');
+  if(!cashManwon||!region){summary.textContent='보유 현금과 지역을 입력해 주세요.';summary.classList.remove('hidden');return;}
+  const options={ltv,brokerRate:.004,loanCap:Number.isFinite(capManwon)&&capManwon>0?capManwon*10000:Infinity};
+  const maxPrice=Math.floor(maxAffordablePrice(cashManwon*10000,options)/10000),cost=estimateBuyerCost(maxPrice*10000,options);
+  summary.innerHTML=`최대 <strong>${escapeHtml(won(maxPrice))}</strong>까지 검토 가능 <small>(대출 ${escapeHtml(won(Math.round(cost.loan/10000)))} · 취득세 ${escapeHtml(won(Math.round(cost.tax/10000)))} · 중개보수 ${escapeHtml(won(Math.round(cost.broker/10000)))} 추정)</small>`;
+  summary.classList.remove('hidden');list.innerHTML='<li class="curation-placeholder">최근 6개월 실거래를 확인하고 있어요.</li>';
+  const request=++budgetRequest,to=new Date(),from=new Date(to.getFullYear(),to.getMonth()-5,1),ym=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`;
+  try{
+    const response=await fetch(`/api/transactions?${new URLSearchParams({code,from:ym(from),to:ym(to)})}`,{headers:{Accept:'application/json'}}),data=await parseApiJson(response,'실거래');
+    if(request!==budgetRequest)return;if(!response.ok)throw new Error(data.error);
+    const range=areaId==='59'?[55,65]:areaId==='84'?[80,90]:[0,Infinity],latest=new Map();
+    for(const item of data.items||[]){if(item.canceled||!Number.isFinite(item.amountManwon)||!(item.area>=range[0]&&item.area<range[1]))continue;const key=complexKey(item);const prev=latest.get(key);if(!prev||item.date>prev.date)latest.set(key,item);}
+    const rows=[...latest.values()].filter(item=>item.amountManwon<=maxPrice).sort((a,b)=>b.amountManwon-a.amountManwon||b.date.localeCompare(a.date)).slice(0,10);
+    state.budgetResults=rows.map(item=>({code,sido:region.sido,sigungu:region.sigungu,name:item.apartment,dong:item.dong,jibun:item.jibun,area:item.area,amountManwon:item.amountManwon,date:item.date}));
+    list.innerHTML=rows.length?state.budgetResults.map((item,index)=>{const need=estimateBuyerCost(item.amountManwon*10000,options).cash/10000;return `<li><button type="button" data-budget-index="${index}"><span class="curation-rank">${index+1}</span><span class="curation-main"><strong>${escapeHtml(item.name)}</strong><small>${escapeHtml(item.dong||'')} · 전용 ${Math.round(item.area)}㎡ · ${escapeHtml(item.date.slice(5).replace('-','.'))}</small></span><span class="curation-value">${escapeHtml(won(item.amountManwon))}<small>필요 현금 약 ${escapeHtml(won(Math.round(need)))}</small></span></button></li>`;}).join(''):`<li class="curation-placeholder">${escapeHtml(region.sigungu)}에서 이 예산에 맞는 최근 6개월 거래가 없어요. 평형이나 지역을 바꿔 보세요.</li>`;
+    if(window.setHomuchMapBudget)window.setHomuchMapBudget({maxPrice,area:areaId,region});
+  }catch(error){if(request===budgetRequest)list.innerHTML='<li class="curation-placeholder">실거래를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.</li>';}
+}

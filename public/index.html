@@ -39,7 +39,7 @@
   <link rel="stylesheet" href="/growth.css?v=dashboard">
   <link rel="stylesheet" href="/search.css?v=1">
   <link rel="stylesheet" href="/map-dashboard.css?v=1">
-  <link rel="stylesheet" href="/ux-refresh.css?v=3">
+  <link rel="stylesheet" href="/ux-refresh.css?v=4">
 </head>
 <body>
   <div class="app-shell">
@@ -92,6 +92,26 @@
             <div class="curation-tabs popular-bands"><button type="button" data-popular-band="all" class="active" aria-pressed="true">전체</button><button type="button" data-popular-band="5down" aria-pressed="false">5억 이하</button><button type="button" data-popular-band="5to10" aria-pressed="false">5~10억</button><button type="button" data-popular-band="10to15" aria-pressed="false">10~15억</button><button type="button" data-popular-band="15to20" aria-pressed="false">15~20억</button><button type="button" data-popular-band="20to30" aria-pressed="false">20~30억</button><button type="button" data-popular-band="30up" aria-pressed="false">30억 이상</button></div>
             <ol id="popularList" class="curation-list"><li class="curation-placeholder">집계 자료를 불러오고 있습니다.</li></ol>
           </section>
+          <section class="curation-panel" aria-labelledby="peakTitle">
+            <div class="curation-heading"><div><h3 id="peakTitle">전고점 대비</h3><p id="peakCaption">2020년 이후 최고가와 최근 30일 거래가 비교 · 같은 전용면적 기준</p></div></div>
+            <div class="curation-tabs peak-tabs"><button type="button" data-peak-tab="drop" class="active" aria-pressed="true">하락률 TOP</button><button type="button" data-peak-tab="recovery" aria-pressed="false">고점 회복률</button></div>
+            <ol id="peakList" class="curation-list"><li class="curation-placeholder">집계 자료를 불러오고 있습니다.</li></ol>
+          </section>
+          <section class="curation-panel budget-panel" aria-labelledby="budgetTitle">
+            <div class="curation-heading"><div><h3 id="budgetTitle">내 예산 맞춤 단지 찾기</h3><p>보유 현금으로 살 수 있는 가격대를 역산해 최근 6개월 실거래 단지를 추려요.</p></div></div>
+            <form id="budgetForm" class="budget-form">
+              <label class="budget-cash">보유 현금<span class="money-input"><input id="budgetCash" type="number" min="0" step="1000" inputmode="numeric" placeholder="예: 30000" required><span>만원</span></span></label>
+              <label>시·도<select id="budgetSido" required><option value="">선택</option></select></label>
+              <label>시·군·구<select id="budgetSigungu" required disabled><option value="">선택</option></select></label>
+              <label>평형<select id="budgetArea"><option value="all">전체</option><option value="59">59㎡대</option><option value="84">84㎡대</option></select></label>
+              <label>LTV<select id="budgetLtv"><option value="0.4">40%</option><option value="0.5">50%</option><option value="0.6">60%</option><option value="0.7" selected>70%</option><option value="0.8">80%</option></select></label>
+              <label>대출 상한<span class="money-input"><input id="budgetLoanCap" type="number" min="0" step="1000" value="60000" inputmode="numeric"><span>만원</span></span></label>
+              <button type="submit" class="budget-submit">찾기</button>
+            </form>
+            <p id="budgetSummary" class="budget-summary hidden" aria-live="polite"></p>
+            <ol id="budgetList" class="curation-list"></ol>
+            <p class="budget-note">취득세(1주택 표준세율)·중개보수(0.4%)·대출(LTV와 상한 중 작은 값)을 단순 추정해 역산한 참고용 결과입니다. 실제 대출 한도와 세금은 소득·보유 주택 수·규제 지역·금융기관 심사에 따라 달라집니다.</p>
+          </section>
         </section>
 
         <section id="rankingPreview" class="preview-panel card" aria-live="polite">
@@ -124,6 +144,7 @@
         <nav class="results-jump" aria-label="결과 바로가기"><a href="#summaryGrid">요약</a><a href="#complexPanel">단지</a><a href="#trendCard">거래 흐름</a><a href="#transactionsCard">거래 내역</a><button type="button" id="jumpSearch">조건 변경</button></nav>
         <div class="result-filters"><label>법정동<select id="legalDongFilter" disabled><option value="all">전체 법정동</option></select></label><p id="filterSummary">지역과 면적 조건으로 거래를 좁혀보세요.</p></div>
         <p id="selectedComplexNote" class="selected-complex-note hidden"></p>
+        <div id="complexInfo" class="complex-info hidden" aria-live="polite"></div>
         <div class="summary-grid" id="summaryGrid">
           <article class="summary-card"><span class="summary-scope">지역 전체</span><span class="summary-label">검색된 거래 <button type="button" class="term-help" data-tip="계약 후 취소된 ‘해제 거래’까지 포함한 전체 신고 건수입니다." aria-label="검색된 거래 설명">?</button></span><div class="summary-value"><strong id="totalCount">—</strong><span>건</span></div><small>해제 거래 포함 전체 신고 건수</small></article>
           <article class="summary-card accent-card"><span class="summary-scope is-complex">선택 단지</span><span class="summary-label">평균 매매가</span><div class="summary-value"><strong id="avgPrice">—</strong></div><small id="avgCaption">유효 거래 기준</small></article>
@@ -153,6 +174,7 @@
             </section>
             <section class="card transactions-card" id="transactionsCard">
               <div class="card-heading table-heading"><div><div><h3>거래 내역</h3><p id="tableCaption">전체 지역 거래를 단지별로 살펴보세요.</p></div></div><div class="table-controls"><div class="transaction-tabs" role="tablist" aria-label="거래 종류"><button id="saleView" class="active" type="button" role="tab" aria-selected="true">매매</button><button id="rentView" type="button" role="tab" aria-selected="false">전월세</button></div><label class="checkbox-control"><input id="showCanceled" type="checkbox"><span class="checkmark"></span><span>해제 거래 포함</span><button type="button" class="term-help" data-tip="계약 후 취소(해제)된 거래입니다. 기본 통계와 차트에서는 제외합니다." aria-label="해제 거래 설명">?</button></label><label class="sort-control"><span>정렬</span><select id="sort"><option value="date-desc">최신순</option><option value="date-asc">오래된순</option><option value="price-desc">높은 금액순</option><option value="price-asc">낮은 금액순</option></select></label></div></div>
+              <p id="peakBadge" class="peak-badge hidden"></p>
               <div id="rentStatus" class="rent-status hidden" role="status"></div>
               <div class="table-wrap"><table><thead id="tableHead"></thead><tbody id="tableBody"></tbody></table></div>
               <div id="tableCards" class="mobile-trade-cards"></div>
@@ -187,7 +209,7 @@
     <footer><div class="footer-main"><div class="footer-brand"><span class="brand-icon small" aria-hidden="true"><svg viewBox="-6 -1 182 182"><path fill="#001E3D" d="M0 179V50L83 0l20 12v72H66V45L28 69v110z"/><path fill="#FF4B00" d="M66 113h37v35h38V34l28 18v127H66z"/></svg></span><strong>호머치 <small>HOMUCH</small></strong></div><p>집값 얼마지? 호머치 (Home + How much)</p><a href="https://www.data.go.kr/data/15126469/openapi.do" target="_blank" rel="noreferrer">데이터 출처: 국토교통부 · 공공데이터포털 <span>↗</span></a></div><div class="disclaimer"><span>안내</span><p>표시 가격은 신고된 실거래가 집계이며 현재 매물 호가나 감정평가액이 아닙니다. 신고 정정 및 해제 반영 시점에 따라 자료가 달라질 수 있습니다. 개인정보 보호를 위해 층 정보만 제공되며, 동 정보는 소유권 이전등기가 완료된 거래에 한해 공개됩니다. 해제된 거래는 별도 표시하며 기본 차트 통계에서 제외합니다.</p></div><div class="footer-bottom"><span>자료 제공: 국토교통부 아파트 매매 실거래가</span><span>금액 단위: 만원 · 면적 단위: ㎡</span><span class="legal-links"><a href="/terms">이용약관</a> · <a href="/privacy">개인정보처리방침</a></span></div></footer>
   </div>
   <button id="backToTop" class="back-to-top" type="button" aria-label="맨 위로">↑</button>
-  <script src="/app.js?v=ux3" defer></script>
-  <script src="/map-dashboard.js?v=ux4" defer></script>
+  <script src="/app.js?v=ux5" defer></script>
+  <script src="/map-dashboard.js?v=ux5" defer></script>
 </body>
 </html>
