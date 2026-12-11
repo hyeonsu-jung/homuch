@@ -146,11 +146,43 @@
     $('#previewTitle').textContent=item.name;$('#previewLocation').textContent=[item.sido,item.sigungu,item.dong].filter(Boolean).join(' ');$('#previewPrice').textContent=money(item.amountManwon);$('#previewChange').textContent='최근 실거래가';$('#previewSave').disabled=false;
     if(item.series)renderRankingChart(item.series);
   }
-  function focusPointOrCard(item){
-    const point=currentPoints.find(row=>!row.cluster&&pointId(row)===pointId(item));
-    if(point&&map){$('#mapSelectedCard').classList.add('hidden');openPopup(point);return;}
-    closePopup();showSelectedCard(item);loadMapComplexDetails(item);
+  const findPoint=item=>currentPoints.find(row=>!row.cluster&&pointId(row)===pointId(item))||currentPoints.find(row=>!row.cluster&&row.code===item.code&&row.name===item.name&&row.dong===item.dong);
+  let focusRequest=0;
+  // 단지를 고르면 지도에서 그 단지로 이동해 핀 위 팝업으로 보여줍니다.
+  // 지금 화면에 핀이 없으면 단지 위치를 찾아 확대·이동한 뒤 핀이 그려지기를 기다려 팝업을 엽니다.
+  async function focusPointOrCard(item){
+    const request=++focusRequest;$('#mapSelectedCard').classList.add('hidden');
+    let point=findPoint(item);
+    if(point&&map){openPopup(point);revealMap();return;}
+    if(!map){showSelectedCard(item);loadMapComplexDetails(item);return;}
+    closePopup();
+    const coords=Number.isFinite(Number(item.lat))&&Number.isFinite(Number(item.lng))?{lat:Number(item.lat),lng:Number(item.lng)}:await locateComplex(item);
+    if(request!==focusRequest)return;
+    if(!coords){showSelectedCard(item);loadMapComplexDetails(item);return;}
+    if(activeView!=='map')$('[data-map-view="map"]')?.click();
+    map.setLevel(4);map.setCenter(new kakao.maps.LatLng(coords.lat,coords.lng));revealMap();
+    await refreshHomuchMapPoints();
+    for(let i=0;i<20&&!(point=findPoint(item));i++){await new Promise(resolve=>setTimeout(resolve,150));if(request!==focusRequest)return;}
+    if(request!==focusRequest)return;
+    // 지도 자료에 없는 단지(최근 3개월 거래 없음 등)는 찾은 위치에 랭킹 정보로 팝업을 띄웁니다.
+    openPopup(point||{...item,lat:coords.lat,lng:coords.lng});
   }
+  const locateCache=new Map();
+  function locateComplex(item){
+    const key=pointId(item);if(locateCache.has(key))return locateCache.get(key);
+    const promise=new Promise(resolve=>{
+      if(!window.kakao?.maps?.services){resolve(null);return;}
+      const places=new kakao.maps.services.Places(),query=[item.sigungu,item.dong,item.name].filter(Boolean).join(' ');
+      places.keywordSearch(query,(result,status)=>{
+        if(status!==kakao.maps.services.Status.OK||!result.length){resolve(null);return;}
+        const best=result.find(place=>place.category_name?.includes('아파트'))||result[0];
+        resolve({lat:Number(best.y),lng:Number(best.x)});
+      },{size:5});
+    });
+    locateCache.set(key,promise);return promise;
+  }
+  // 모바일처럼 지도가 화면 밖에 있으면 지도가 보이도록 스크롤합니다.
+  function revealMap(){const node=$('#kakaoMap');if(!node)return;const rect=node.getBoundingClientRect(),visible=Math.min(rect.bottom,innerHeight)-Math.max(rect.top,0);if(visible<rect.height*.6)node.scrollIntoView({behavior:'smooth',block:'center'});}
   function markSelectedPin(id){
     selectedPointId=id;
     overlays.forEach(overlay=>{const node=overlay.getContent();if(node?.dataset?.pointId){const on=node.dataset.pointId===id;node.classList.toggle('is-selected',on);overlay.setZIndex(on?40:3);}});
