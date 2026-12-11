@@ -47,11 +47,11 @@
     document.addEventListener('pointerdown',event=>{if(active&&!host.contains(event.target))setActive(false);});
   }
   // 조회한 시·군·구로 지도를 이동합니다.
-  function focusRegion(region) {
+  function focusRegion(region,level=7) {
     if(!map||!region?.sigungu||!window.kakao?.maps?.services)return;
     new kakao.maps.services.Geocoder().addressSearch(`${region.sido} ${region.sigungu}`,(result,status)=>{
       if(status!==kakao.maps.services.Status.OK||!result?.[0])return;
-      map.setLevel(7);map.setCenter(new kakao.maps.LatLng(Number(result[0].y),Number(result[0].x)));
+      map.setLevel(level);map.setCenter(new kakao.maps.LatLng(Number(result[0].y),Number(result[0].x)));
     });
   }
   async function start() {
@@ -262,7 +262,7 @@
   window.setHomuchMapBudget=({maxPrice,area:areaId,region})=>{
     budget={maxPrice};const select=$('#mapAreaFilter');if(select&&[...select.options].some(option=>option.value===areaId))select.value=areaId;
     renderBudgetChip();if(activeView!=='map')$('[data-map-view="map"]')?.click();
-    lastBoundsKey='';focusRegion(region);refreshHomuchMapPoints();
+    lastBoundsKey='';focusRegion(region,6);refreshHomuchMapPoints();
   };
   window.renderHomuchMapCurations=(data)=>{renderDistricts(data);renderPopular(data);renderPeak(data);const select=$('#popularSido');if(select&&select.options.length<=1&&state.regions?.length){[...new Set(state.regions.map(item=>item.sido))].sort().forEach(sido=>select.add(new Option(sido,sido)));}if(data?.ready)refreshHomuchMapPoints();};
   window.highlightHomuchMapComplex=(item,{user=false}={})=>{if(user)focusPointOrCard(item);};
