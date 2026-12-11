@@ -9,6 +9,7 @@
   },
   "rewrites": [
     { "source": "/sitemap.xml", "destination": "/api/sitemap" },
+    { "source": "/terms", "destination": "/terms.html" },
     { "source": "/region/:sido/:sigungu", "destination": "/api/seo?sido=:sido&sigungu=:sigungu" },
     { "source": "/apt/:sido/:sigungu/:complex", "destination": "/api/seo?sido=:sido&sigungu=:sigungu&complexSlug=:complex" }
   ],

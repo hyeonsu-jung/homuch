@@ -794,13 +794,14 @@ async function updateRankings(req,res){
 }
 function formatSitemap(){
   const urls=REGIONS.map(region=>`<url><loc>https://homuch.com${regionSeoPath(region)}</loc></url>`).join('');
-  return `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>https://homuch.com/</loc></url>${urls}</urlset>`;
+  return `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>https://homuch.com/</loc></url><url><loc>https://homuch.com/terms</loc></url><url><loc>https://homuch.com/privacy</loc></url>${urls}</urlset>`;
 }
 function json(res,status,body,cacheControl='no-store') { res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':cacheControl}); res.end(JSON.stringify(body)); }
 async function handleRequest(req,res) {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   if(req.method==='GET'&&url.pathname==='/')return serveHome(res);
   if(req.method==='GET'&&(url.pathname==='/privacy'||url.pathname==='/privacy/'))return sendFile(res,path.join(ROOT,'public','privacy.html'));
+  if(req.method==='GET'&&(url.pathname==='/terms'||url.pathname==='/terms/'))return sendFile(res,path.join(ROOT,'public','terms.html'));
   if(req.method==='GET'&&url.pathname==='/health')return json(res,200,{status:'ok'});
   if(req.method==='GET'&&url.pathname==='/api/seo')return getSeoPage(req,res,url);
   if(req.method==='GET'&&url.pathname==='/api/complex-search')return searchComplexDirectory(res,url);

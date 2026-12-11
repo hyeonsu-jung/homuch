@@ -20,3 +20,7 @@
 .privacy-footer{display:flex;justify-content:space-between;gap:12px;width:min(900px,calc(100% - 40px));margin:0 auto;padding:18px 0 28px;border-top:1px solid rgba(26,26,25,.08);color:#77766f;font-size:12px}
 .privacy-footer a{color:#1A1A19;font-weight:700;text-decoration:none}
 @media(max-width:600px){.privacy-page>.topbar{width:calc(100% - 28px)}.privacy-main{width:calc(100% - 28px);margin:22px auto 36px}.privacy-card{padding:23px 19px;border-radius:16px}.privacy-card h2{font-size:16px}.privacy-card p,.privacy-card li{font-size:13px}.privacy-footer{width:calc(100% - 28px);flex-direction:column;padding-bottom:24px}}
+
+/* 이용약관(번호 목록) 및 하단 약관 링크 */
+.privacy-card ol{display:grid;gap:5px;margin:0;padding-left:21px}
+.privacy-footer .legal-links a{font-weight:600}
