@@ -1,0 +1,18 @@
+.weekly-lead{margin:14px 0 0;padding:12px 14px;border-radius:12px;background:#fdf0ec;color:#3f3d38;font-weight:600;line-height:1.6}
+.weekly-share{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 4px}
+.weekly-share button{min-height:36px;padding:0 14px;border:1px solid #e3ddd3;border-radius:999px;background:#fff;color:#3f3d38;font:inherit;font-size:13px;font-weight:600;cursor:pointer}
+.weekly-share [data-share-kakao]{border-color:#fee500;background:#fee500;color:#191600}
+.weekly-list{display:grid;gap:0;margin:8px 0 0;padding:0;list-style:none;counter-reset:rank}
+.weekly-list li{display:flex;align-items:center;gap:12px;padding:10px 2px;border-bottom:1px solid #f1ede6;counter-increment:rank;min-width:0}
+.weekly-list li::before{content:counter(rank);flex:none;width:22px;color:#c04a28;font-weight:800;text-align:center}
+.weekly-name{display:grid;gap:2px;flex:1;min-width:0}
+.weekly-name a{color:#1a1a19;font-weight:700;text-decoration:none;overflow-wrap:anywhere}.weekly-name a:hover{color:#c04a28;text-decoration:underline}
+.weekly-name small{color:#8a867d;font-size:12px}
+.weekly-list strong{flex:none;color:#1a1a19;font-size:14px;white-space:nowrap}
+.privacy-card h2 small{color:#8a867d;font-size:12px;font-weight:500}
+.weekly-nav{display:flex;justify-content:space-between;gap:10px;margin:22px 0 0;font-size:13px}
+.weekly-nav a{color:#c04a28;font-weight:600;text-decoration:none}
+.weekly-archive{display:grid;gap:8px;margin:8px 0 0;padding:0;list-style:none}
+.weekly-archive li{display:grid;gap:2px}.weekly-archive a{color:#1a1a19;font-weight:600}.weekly-archive a[aria-current]{color:#c04a28}
+.weekly-archive small{color:#8a867d;font-size:12px}
+.visually-hidden{position:absolute!important;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}

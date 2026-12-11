@@ -244,3 +244,7 @@ th .term-help::after{bottom:auto;top:calc(100% + 8px)}
 .seo-breadcrumb{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0 0 10px;color:#8a867d;font-size:12px}
 .seo-breadcrumb a{color:#6b6a65;text-decoration:none}.seo-breadcrumb a:hover{text-decoration:underline}
 .seo-breadcrumb [aria-current]{color:#3f3d38;font-weight:600}
+.weekly-report-link{margin-left:auto;color:#c04a28;font-size:12px;font-weight:700;text-decoration:none;white-space:nowrap}
+.weekly-report-link:hover{text-decoration:underline}
+.complex-share.is-kakao{border-color:#fee500;background:#fee500;color:#191600}
+.complex-share.is-kakao+.complex-share{margin-left:0}

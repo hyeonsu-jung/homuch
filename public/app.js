@@ -42,9 +42,11 @@ function seoSlugClient(value,kind){
 function complexSeoUrl(region,complex){return `/apt/${seoSlugClient(region?.sido,'city')}/${seoSlugClient(region?.sigungu,'district')}/${seoSlugClient(complex?.name)}-${seoSlugClient(complex?.dong)}-${seoSlugClient(complex?.jibun)}`;}
 function updateComplexPageMeta(complex){
   const region=state.region;if(!region||!complex)return;
-  const title=`${complex.name} 실거래가 | ${region.sigungu} 아파트 | 호머치`;
+  // 서버가 만든 단지 페이지 제목과 같은 형식으로 맞춥니다(검색엔진이 스크립트 실행 후 제목을 읽기도 함).
+  const title=`${complex.name} 실거래가·시세 | ${[region.sigungu,complex.dong].filter(Boolean).join(' ')} 아파트 | 호머치`;
   document.title=title;
-  const description=document.querySelector('meta[name="description"]');if(description)description.content=`${region.sido} ${region.sigungu} ${complex.name}의 최근 아파트 매매 실거래가와 가격 흐름을 확인하세요.`;
+  // 서버가 이미 이 단지의 설명을 넣어 둔 페이지라면 그대로 둡니다.
+  const description=location.pathname===complexSeoUrl(region,complex)?null:document.querySelector('meta[name="description"]');if(description)description.content=`${region.sido} ${region.sigungu} ${complex.name}의 최근 아파트 매매 실거래가와 가격 흐름을 확인하세요.`;
   const ogTitle=document.querySelector('meta[property="og:title"]');if(ogTitle)ogTitle.content=title;
   const ogDescription=document.querySelector('meta[property="og:description"]');if(ogDescription&&description)ogDescription.content=description.content;
   const ogUrl=document.querySelector('meta[property="og:url"]');if(ogUrl)ogUrl.content=`${location.origin}${complexSeoUrl(region,complex)}`;
@@ -734,7 +736,7 @@ function renderComplexExtras(selected){
   const peak=state.view==='sale'&&entry.peakState!=='failed'?peakComparison(selected,entry.peak):null;
   const peakHtml=entry.peakState==='loading'?'<span class="muted">전고점을 계산하고 있어요</span>':peakBadgeHtml(peak);
   box.classList.remove('hidden');
-  box.innerHTML=`<div class="complex-info-facts">${factsHtml}<button type="button" class="complex-share" data-share-complex>링크 복사</button></div>${nearParts.length?`<div class="complex-info-near">${nearParts.join('')}<small>직선거리 기준 추정</small></div>`:''}${peakHtml?`<div class="complex-info-peak">${peakHtml}</div>`:''}`;
+  box.innerHTML=`<div class="complex-info-facts">${factsHtml}<button type="button" class="complex-share is-kakao" data-share-kakao>카카오톡 공유</button><button type="button" class="complex-share" data-share-complex>링크 복사</button></div>${nearParts.length?`<div class="complex-info-near">${nearParts.join('')}<small>직선거리 기준 추정</small></div>`:''}${peakHtml?`<div class="complex-info-peak">${peakHtml}</div>`:''}`;
   if(badge){const html=entry.peakState==='done'&&state.view==='sale'?peakBadgeHtml(peak):'';badge.innerHTML=html;badge.classList.toggle('hidden',!html);}
 }
 function handleComplexInfoClick(event){

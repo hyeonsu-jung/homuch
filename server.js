@@ -50,6 +50,7 @@ const SEO_DISTRICT_SLUGS = {'종로구':'jongno','중구':'jung','용산구':'yo
 
 function cacheTtl(key) {
   if (key.startsWith('map:coordinates:v1:')||key.startsWith('map:coordinates:v2:')) return 365*24*60*60_000;
+  if (key.startsWith('weekly-report:')) return 10*365*24*60*60_000;
   if (key.startsWith('transactions:') || key.startsWith('rents:')) {
     const prefix=key.startsWith('transactions:')?'transactions:':'rents:';
     const month = key.slice(prefix.length).split(':').at(-1);
@@ -1002,7 +1003,7 @@ async function refreshNationalMapCache(){
 }
 function refreshWeeklyRankings(){
   if(weeklyRankingRefresh)return weeklyRankingRefresh;
-  weeklyRankingRefresh=(async()=>{try{console.log('Weekly ranking refresh started.');const snapshot=await buildWeeklyRankings(),{complexSearch,...rankingSnapshot}=snapshot;await setCache('complex-search:recent:v1',complexSearch);await setCache('rankings:weekly:v4',rankingSnapshot);weeklyRankingError='';weeklyRankingRetryAt=0;if(APT_INFO_KEY)refreshNationalComplexDirectory().catch(()=>{});console.log('Weekly ranking refresh completed:',snapshot.generatedAt);return rankingSnapshot;}catch(error){weeklyRankingError='주간 자료를 갱신하지 못했습니다. 인증키와 API 일일 호출 한도를 확인해 주세요.';weeklyRankingRetryAt=Date.now()+15*60_000;throw error;}})().finally(()=>{weeklyRankingRefresh=null;});
+  weeklyRankingRefresh=(async()=>{try{console.log('Weekly ranking refresh started.');const snapshot=await buildWeeklyRankings(),{complexSearch,...rankingSnapshot}=snapshot;await setCache('complex-search:recent:v1',complexSearch);await setCache('rankings:weekly:v4',rankingSnapshot);await archiveWeeklyReport(rankingSnapshot).catch(error=>console.warn('Weekly report archive failed:',error.message));weeklyRankingError='';weeklyRankingRetryAt=0;if(APT_INFO_KEY)refreshNationalComplexDirectory().catch(()=>{});console.log('Weekly ranking refresh completed:',snapshot.generatedAt);return rankingSnapshot;}catch(error){weeklyRankingError='주간 자료를 갱신하지 못했습니다. 인증키와 API 일일 호출 한도를 확인해 주세요.';weeklyRankingRetryAt=Date.now()+15*60_000;throw error;}})().finally(()=>{weeklyRankingRefresh=null;});
   return weeklyRankingRefresh;
 }
 async function updateRankings(req,res){
@@ -1044,6 +1045,7 @@ async function buildSitemap(){
     const directory=await getCache('complex-search:recent:v1')||await getStaleCache('complex-search:recent:v1')||[];
     for(const item of directory){if(urls.size>=5000)break;if(item.url)urls.add(`https://homuch.com${item.url}`);else add(item);}
   }catch(error){console.warn('Sitemap complex pages skipped:',error.message);}
+  try{const index=await getCache('weekly-report:index:v1')||[];urls.add('https://homuch.com/weekly');for(const entry of index){const loc=`https://homuch.com/weekly/${entry.id}`;urls.add(loc);lastmod.set(loc,entry.generatedAt.slice(0,10));}}catch(error){console.warn('Sitemap weekly pages skipped:',error.message);}
   try{for(const [loc,date] of await sitemapComplexEntries()){urls.add(loc);if(/^\d{4}-\d{2}-\d{2}$/.test(date||''))lastmod.set(loc,date);}}catch(error){console.warn('Sitemap national complexes skipped:',error.message);}
   // 사이트맵 한 파일의 한도(5만 개) 안에서 출력합니다.
   return `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${[...urls].slice(0,50000).map(loc=>`<url><loc>${htmlEscape(loc)}</loc>${lastmod.has(loc)?`<lastmod>${lastmod.get(loc)}</lastmod>`:''}</url>`).join('')}</urlset>`;
@@ -1057,6 +1059,8 @@ async function handleRequest(req,res) {
   if(req.method==='GET'&&(url.pathname==='/privacy'||url.pathname==='/privacy/'))return sendFile(res,path.join(ROOT,'public','privacy.html'));
   if(req.method==='GET'&&(url.pathname==='/terms'||url.pathname==='/terms/'))return sendFile(res,path.join(ROOT,'public','terms.html'));
   if(req.method==='GET'&&(url.pathname==='/about'||url.pathname==='/about/'))return sendFile(res,path.join(ROOT,'public','about.html'));
+  if(req.method==='GET'&&(url.pathname==='/weekly'||url.pathname==='/weekly/'||/^\/weekly\/\d{4}-\d{2}-\d{2}$/.test(url.pathname)))return getWeeklyReportPage(req,res,url);
+  if(req.method==='GET'&&(url.pathname==='/rss.xml'||url.pathname==='/feed'))return getWeeklyRss(res);
   if(req.method==='GET'&&url.pathname==='/health')return json(res,200,{status:'ok'});
   if(req.method==='GET'&&url.pathname==='/api/seo')return getSeoPage(req,res,url);
   if(req.method==='GET'&&url.pathname==='/api/complex-search')return searchComplexDirectory(res,url);
@@ -1157,3 +1161,102 @@ function scheduleRailwayRankings(){
 }
 if(require.main===module)http.createServer(handleRequest).listen(PORT,'0.0.0.0',()=>{console.log(`아파트 실거래 조회 서비스가 0.0.0.0:${PORT}에서 실행 중입니다.`);scheduleRailwayRankings();});
 module.exports=handleRequest;
+
+// ───────── 주간 리포트: 매일 갱신되는 주간 집계 중 그 주(월~일, 한국 시간)의 마지막 집계를 보관합니다 ─────────
+function koreaDate(iso){return new Date(new Date(iso).getTime()+9*3600_000);}
+function weekIdOf(iso){const d=koreaDate(iso),day=(d.getUTCDay()+6)%7;d.setUTCDate(d.getUTCDate()-day);return d.toISOString().slice(0,10);}
+// 리포트는 집계 시점 기준 최근 7일 자료이므로, 그 주의 월요일 날짜로 'O월 O일 주간'이라고만 표시합니다.
+function weekLabel(id){const start=new Date(`${id}T00:00:00Z`);return `${start.getUTCFullYear()}년 ${start.getUTCMonth()+1}월 ${start.getUTCDate()}일 주간`;}
+function weeklyHeadline(snapshot){
+  const high=snapshot.rankings?.high||[],drop=snapshot.rankings?.drop||[],cur=snapshot.curation||{},parts=[];
+  if(high[0])parts.push(`신고가 1위 ${high[0].name}(${high[0].sigungu}) ${formatAmount(high[0].amountManwon)}`);
+  if(cur.regionHighlightsByRatio?.[0])parts.push(`신고가 비중 1위 ${cur.regionHighlightsByRatio[0].sigungu} ${Math.round(cur.regionHighlightsByRatio[0].ratio*100)}%`);
+  if(drop[0])parts.push(`급락 1위 ${drop[0].name} ${Math.round(drop[0].changePercent*10)/10}%`);
+  return parts.join(' · ');
+}
+async function archiveWeeklyReport(snapshot){
+  if(!snapshot?.ready||!snapshot.generatedAt||!snapshot.rankings)return null;
+  const id=weekIdOf(snapshot.generatedAt),{complexSearch,...report}=snapshot;
+  await setCache(`weekly-report:v1:${id}`,report);
+  const index=(await getCache('weekly-report:index:v1'))||[],entry={id,generatedAt:snapshot.generatedAt,headline:weeklyHeadline(snapshot)};
+  await setCache('weekly-report:index:v1',[entry,...index.filter(item=>item.id!==id)].sort((a,b)=>b.id.localeCompare(a.id)).slice(0,520));
+  return entry;
+}
+// 배포 직후처럼 이번 주 리포트가 아직 보관되지 않았으면 현재 집계로 채웁니다.
+async function ensureWeeklyArchive(){
+  const index=(await getCache('weekly-report:index:v1'))||[];
+  const snapshot=await getCache('rankings:weekly:v4')||await getStaleCache('rankings:weekly:v4');
+  if(snapshot?.generatedAt&&!index.some(item=>item.id===weekIdOf(snapshot.generatedAt)&&item.generatedAt>=snapshot.generatedAt)){await archiveWeeklyReport(snapshot);return (await getCache('weekly-report:index:v1'))||[];}
+  return index;
+}
+function weeklyComplexLink(item){const region=REGIONS.find(row=>row.code===item.code);return region?complexSeoPath(region,item):null;}
+function weeklyList(title,rows,value,limit=10){
+  if(!rows?.length)return '';
+  return `<section><h2>${title}</h2><ol class="weekly-list">${rows.slice(0,limit).map(item=>{const href=weeklyComplexLink(item);return `<li><span class="weekly-name">${href?`<a href="${href}">${htmlEscape(item.name)}</a>`:htmlEscape(item.name)}<small>${htmlEscape([item.sigungu,item.dong].filter(Boolean).join(' '))}${item.area?` · 전용 ${Math.round(item.area)}㎡`:''}${item.date?` · ${htmlEscape(item.date.slice(5).replace('-','.'))}`:''}</small></span><strong>${htmlEscape(value(item))}</strong></li>`;}).join('')}</ol></section>`;
+}
+function weeklyShareText(id,report){
+  const high=report.rankings?.high||[],drop=report.rankings?.drop||[],volume=report.rankings?.volume||[],cur=report.curation||{},lines=[`[호머치] 이번 주 아파트 흐름 (${weekLabel(id)})`,''];
+  if(high.length){lines.push('▲ 신고가 TOP 5');high.slice(0,5).forEach((item,i)=>lines.push(`${i+1}. ${item.name}(${item.sigungu}) 전용 ${Math.round(item.area)}㎡ ${formatAmount(item.amountManwon)}`));lines.push('');}
+  if(drop.length){lines.push('▼ 급락 TOP 5');drop.slice(0,5).forEach((item,i)=>lines.push(`${i+1}. ${item.name}(${item.sigungu}) ${formatAmount(item.amountManwon)} (${Math.round(item.changePercent*10)/10}%)`));lines.push('');}
+  if(cur.regionHighlightsByRatio?.length){lines.push(`신고가 비중 높은 지역: ${cur.regionHighlightsByRatio.slice(0,3).map(item=>`${item.sigungu} ${Math.round(item.ratio*100)}%`).join(', ')}`);}
+  if(volume[0])lines.push(`거래 많은 단지: ${volume.slice(0,3).map(item=>`${item.name}(${item.count}건)`).join(', ')}`);
+  lines.push('',`자세히 보기: https://homuch.com/weekly/${id}`,'※ 국토교통부 실거래가 신고 자료 기준 참고용 정보입니다.');
+  return lines.join('\n');
+}
+async function getWeeklyReportPage(req,res,url){
+  try{
+    const index=await ensureWeeklyArchive();
+    if(!index.length)return json(res,503,{error:'주간 리포트를 준비하고 있습니다. 잠시 후 다시 확인해 주세요.'});
+    const requested=url.pathname.match(/\d{4}-\d{2}-\d{2}/)?.[0];
+    if(!requested){res.writeHead(302,{Location:`/weekly/${index[0].id}`,'Cache-Control':'public, max-age=600'});return res.end();}
+    const report=await getCache(`weekly-report:v1:${requested}`);
+    if(!report)return json(res,404,{error:'해당 주의 리포트가 없습니다.'});
+    const r=report.rankings||{},cur=report.curation||{},label=weekLabel(requested),base=absoluteBase(req),pos=index.findIndex(item=>item.id===requested);
+    const title=`이번 주 아파트 흐름 · ${label} | 호머치 주간 리포트`,headline=weeklyHeadline(report);
+    const desc=`${label} 아파트 실거래 주간 리포트. ${headline}. 신고가·급락·거래량 TOP 10과 전고점 대비 하락률을 정리했습니다.`;
+    const scope=(report.regionScope||[]).map(item=>item.sigungu).join(', ');
+    const districts=(cur.regionHighlightsByRatio||[]).slice(0,5);
+    const body=`
+        <p class="privacy-eyebrow">HOMUCH · WEEKLY REPORT</p>
+        <h1>이번 주 아파트 흐름</h1>
+        <p class="privacy-effective">${htmlEscape(label)} · 집계 ${htmlEscape(koreaDate(report.generatedAt).toISOString().slice(0,16).replace('T',' '))} 기준</p>
+        <p class="weekly-lead">${htmlEscape(headline)}.</p>
+        <div class="weekly-share"><button type="button" data-share-kakao>카카오톡 공유</button><button type="button" data-share-copy>링크 복사</button><button type="button" data-share-text>요약 텍스트 복사</button></div>
+        <textarea id="weeklyShareText" class="visually-hidden" readonly aria-hidden="true" tabindex="-1">${htmlEscape(weeklyShareText(requested,report))}</textarea>
+        ${weeklyList('신고가 TOP 10',r.high,item=>formatAmount(item.amountManwon))}
+        ${weeklyList('급락 TOP 10',r.drop,item=>`${Math.round(item.changePercent*10)/10}%`)}
+        ${weeklyList('거래량 TOP 10',r.volume,item=>`${item.count}건`)}
+        ${weeklyList('신저가 TOP 10',r.low,item=>formatAmount(item.amountManwon))}
+        ${districts.length?`<section><h2>신고가 비중이 높은 지역</h2><ol class="weekly-list">${districts.map(item=>{const region=REGIONS.find(row=>row.code===item.region);return `<li><span class="weekly-name">${region?`<a href="${regionSeoPath(region)}">${htmlEscape(item.sigungu)}</a>`:htmlEscape(item.sigungu)}<small>${htmlEscape(item.sido)} · 거래 ${item.total}건 중 신고가 ${item.high}건</small></span><strong>${Math.round(item.ratio*100)}%</strong></li>`;}).join('')}</ol></section>`:''}
+        ${weeklyList(`전고점 대비 하락률 TOP 5 <small>(${(cur.peakSince||'202001').slice(0,4)}년 이후 최고가 기준)</small>`,cur.peakDrop,item=>`${item.changePercent}%`,5)}
+        ${weeklyList('고점 회복률 TOP 5',cur.peakRecovery,item=>`회복 ${Math.round(item.recoveryPercent)}%`,5)}
+        <section><h2>집계 기준</h2><p>최근 7일 동안 신고된 매매 거래를 같은 단지·같은 전용면적의 이전 6개월 거래와 비교했습니다. 대상 지역: ${htmlEscape(scope||'주요 지역')}. 실거래 신고는 계약 후 30일 이내에 이루어지므로 이후 자료가 추가될 수 있으며, 이 리포트는 투자 권유가 아닌 참고용 정보입니다.</p></section>
+        <nav class="weekly-nav" aria-label="다른 주 리포트">${index[pos+1]?`<a href="/weekly/${index[pos+1].id}">← ${htmlEscape(weekLabel(index[pos+1].id))}</a>`:'<span></span>'}${pos>0?`<a href="/weekly/${index[pos-1].id}">${htmlEscape(weekLabel(index[pos-1].id))} →</a>`:''}</nav>
+        ${index.length>1?`<section><h2>지난 리포트</h2><ul class="weekly-archive">${index.slice(0,12).map(item=>`<li><a href="/weekly/${item.id}"${item.id===requested?' aria-current="page"':''}>${htmlEscape(weekLabel(item.id))}</a><small>${htmlEscape(item.headline||'')}</small></li>`).join('')}</ul></section>`:''}
+        <a class="privacy-back" href="/">호머치에서 단지 시세 보기</a>`;
+    const page=renderStaticShell({title,desc,canonical:`${base}/weekly/${requested}`,body,jsonLd:{'@context':'https://schema.org','@type':'Article',headline:`이번 주 아파트 흐름 (${label})`,datePublished:report.generatedAt,dateModified:report.generatedAt,author:{'@type':'Organization',name:'호머치'},publisher:{'@type':'Organization',name:'호머치'},mainEntityOfPage:`${base}/weekly/${requested}`,description:desc}});
+    res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'public, s-maxage=1800, stale-while-revalidate=86400'});res.end(page);
+  }catch(error){json(res,502,{error:error.message||'주간 리포트를 불러오지 못했습니다.'});}
+}
+// 소개·약관과 같은 카드형 문서 틀을 재사용해 정적 페이지를 만듭니다.
+function renderStaticShell({title,desc,canonical,body,jsonLd}){
+  const template=fs.readFileSync(path.join(ROOT,'public','about.html'),'utf8');
+  return template
+    .replace(/<title>[\s\S]*?<\/title>/,`<title>${htmlEscape(title)}</title>`)
+    .replace(/<meta name="description" content="[^"]*">/,`<meta name="description" content="${htmlEscape(desc)}">`)
+    .replace(/<meta property="og:title" content="[^"]*">/,`<meta property="og:title" content="${htmlEscape(title)}">`)
+    .replace(/<meta property="og:description" content="[^"]*">/,`<meta property="og:description" content="${htmlEscape(desc)}">`)
+    .replace(/<meta property="og:url" content="[^"]*">/,`<meta property="og:url" content="${htmlEscape(canonical)}">`)
+    .replace(/<link rel="canonical" href="[^"]*">/,`<link rel="canonical" href="${htmlEscape(canonical)}">`)
+    .replace('</head>',`<link rel="stylesheet" href="/weekly.css?v=1">${jsonLd?`<script type="application/ld+json">${JSON.stringify(jsonLd).replace(/</g,'\\u003c')}</script>`:''}</head>`)
+    .replace(/(<article class="privacy-card">)[\s\S]*?(<\/article>)/,`$1${body}$2`)
+    .replace('</body>','<script src="/share.js?v=1" defer></script></body>');
+}
+async function getWeeklyRss(res){
+  try{
+    const index=await ensureWeeklyArchive();
+    const items=index.slice(0,30).map(item=>`<item><title>${htmlEscape(`이번 주 아파트 흐름 (${weekLabel(item.id)})`)}</title><link>https://homuch.com/weekly/${item.id}</link><guid isPermaLink="true">https://homuch.com/weekly/${item.id}</guid><pubDate>${new Date(item.generatedAt).toUTCString()}</pubDate><description>${htmlEscape(item.headline||'')}</description></item>`).join('');
+    const xml=`<?xml version="1.0" encoding="UTF-8"?><rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom"><channel><title>호머치 주간 아파트 리포트</title><link>https://homuch.com/weekly</link><atom:link href="https://homuch.com/rss.xml" rel="self" type="application/rss+xml"/><description>국토교통부 실거래가로 정리한 주간 신고가·급락·거래량 리포트</description><language>ko</language>${index[0]?`<lastBuildDate>${new Date(index[0].generatedAt).toUTCString()}</lastBuildDate>`:''}${items}</channel></rss>`;
+    res.writeHead(200,{'Content-Type':'application/rss+xml; charset=utf-8','Cache-Control':'public, s-maxage=3600'});res.end(xml);
+  }catch(error){json(res,502,{error:error.message||'RSS를 만들지 못했습니다.'});}
+}
