@@ -530,7 +530,7 @@ async function buildWeeklyRankings(){
   }
   rankings.high.sort((a,b)=>b.amountManwon-a.amountManwon);rankings.low.sort((a,b)=>a.amountManwon-b.amountManwon);rankings.drop.sort((a,b)=>a.changePercent-b.changePercent);rankings.volume.sort((a,b)=>b.count-a.count);
   for(const key of Object.keys(rankings)){
-    const seen=new Set();rankings[key]=rankings[key].filter(item=>{const id=[item.code,item.name,item.dong,item.jibun,item.area].join('|');if(seen.has(id))return false;seen.add(id);return true;}).slice(0,10);
+    const seen=new Set();rankings[key]=rankings[key].filter(item=>{const id=[item.code,item.name,item.dong,item.jibun].join('|');if(seen.has(id))return false;seen.add(id);return true;}).slice(0,10);
   }
   const monthSince=recentMonthRange(3).map(month=>`${month.slice(0,4)}-${month.slice(4)}`);
   const lastMonthSince=new Date(Date.now()-30*86400_000).toISOString().slice(0,10);
@@ -705,7 +705,7 @@ function clusterMapPoints(points,zoom){
   const latestByComplex=new Map();for(const row of points){const key=[row.region_code,row.name,row.dong].join('|'),previous=latestByComplex.get(key);if(!previous||row.trade_date>previous.trade_date)latestByComplex.set(key,row);}points=[...latestByComplex.values()];
   // Kakao map levels are inverse: a smaller level number means a closer zoom.
   if(zoom<=6)return points.map(row=>({...row,lat:Number(row.lat),lng:Number(row.lng),amountManwon:Number(row.amount_manwon)||0,date:row.trade_date,code:row.region_code}));
-  const level=zoom>10?'sigungu':'dong',groups=new Map();
+  const level=zoom>8?'sigungu':'dong',groups=new Map();
   for(const row of points){const key=level==='sigungu'?`${row.sido}|${row.sigungu}`:`${row.sido}|${row.sigungu}|${row.dong}`;let group=groups.get(key);if(!group){group={...row,lat:0,lng:0,count:0,amountManwon:0,amountCount:0,code:row.region_code,cluster:true,clusterLevel:level};groups.set(key,group);}group.lat+=Number(row.lat);group.lng+=Number(row.lng);group.count++;if(Number(row.amount_manwon)>0){group.amountManwon+=Number(row.amount_manwon);group.amountCount++;}}
   return [...groups.values()].map(group=>({...group,lat:group.lat/group.count,lng:group.lng/group.count,amountManwon:group.amountCount?Math.round(group.amountManwon/group.amountCount):0,name:level==='sigungu'?group.sigungu:(group.dong||group.sigungu)}));
 }

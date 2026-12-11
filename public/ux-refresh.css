@@ -1,0 +1,145 @@
+/* UX 개선(2026-12): 가독성·레이아웃·모바일 터치 영역. 기존 스타일시트 뒤에 로드되어 덮어씁니다. */
+
+/* ── 공통: 최소 글자 크기 상향 (8–10px → 11–12px) ───────────────────────── */
+.brand-copy small,.footer-brand small{font-size:10px}
+.source-pill,.subtle,.search-topline .subtle,.field,.quick-period,.updated,.summary-label,.summary-value span,
+.area-select,.legend,.chart-foot,.checkbox-control,.sort-control,.sort-control select,.area-select select,
+.table-bottom,.table-bottom>div span,.trend-heading p,.table-heading p,.result-filters label,.result-filters p,
+.transaction-tabs button,.rent-status,.count-chip,.step-mark,.welcome-hint{font-size:12px}
+.summary-card small,.complex-option small,.complex-option .option-count,.household-notice,.household-count,
+.apt-cell small,.per-pyeong small,.jeonse-cell small,.cancel-badge,.record-badge,.trade-change,
+.footer-main p,.footer-main>a,.disclaimer,.footer-bottom,.curation-heading p,.curation-list li small,
+.map-heading span,.map-inline-message small,.preview-chart-foot,.saved-pill em,.saved-tabs button span{font-size:11px}
+.complex-option strong,.complex-search input,td,.list-empty,.table-empty,.chart-empty{font-size:13px}
+th{font-size:12px}
+.chart{height:220px}
+.chart-empty{height:220px}
+
+/* ── 히어로: 높이를 줄이고 단지명 검색을 첫 화면 중앙에 ─────────────────── */
+.intro{padding:30px 0 14px}
+.intro h1{font-size:clamp(26px,3.4vw,36px)}
+.intro-copy{font-size:14px}
+.complex-lookup{margin-top:18px}
+.complex-lookup-label{font-size:13px}
+
+/* ── 빠른 기간: 칩 형태 + 선택 상태 ───────────────────────────────────── */
+.quick-period{gap:8px;flex-wrap:wrap}
+.quick-period button,.search-panel .quick-period button{min-height:32px;padding:0 12px;border:1px solid var(--border-soft,#e6e4df);border-radius:999px;background:#fff;color:#4d4b46;font-size:12px;cursor:pointer}
+.quick-period button:hover{border-color:#e9b8a6;color:#c04a28}
+.quick-period button.active{border-color:#d95d39;background:#fdf0ec;color:#c04a28;font-weight:650}
+
+/* ── 대시보드: 섹션 제목 + 왼쪽 패널 내부 스크롤 제거 ─────────────────── */
+.dashboard-label{max-width:1324px;margin:28px auto 12px;display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
+.dashboard-label h2{margin:0;font-size:20px;letter-spacing:-.02em}
+.dashboard-label p{margin:0;color:#77756e;font-size:13px}
+.dashboard-grid{align-items:start}
+.dashboard-grid>.ranking-panel{position:static;max-height:none;overflow:visible}
+.dashboard-grid>.preview-panel{position:sticky;top:14px}
+.kakao-map{height:calc(100vh - 240px);min-height:480px;max-height:760px}
+#mapSidebarSearch:empty{display:none}
+.ranking-heading{flex-wrap:wrap;gap:6px 16px}
+.ranking-heading .subtle{font-size:12px}
+
+/* 순위 항목: 면적·계약일·직전 대비 변동 */
+.ranking-meta{display:flex;flex-wrap:wrap;gap:2px 8px;color:#8a877f;font-size:11px;font-style:normal}
+.ranking-meta b{font-weight:600}
+.ranking-meta b.up{color:#c0623a}
+.ranking-meta b.down{color:#4f72aa}
+
+/* 저장한 단지: 가짜 예시 대신 안내 */
+.saved-guide{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:8px;padding:10px 12px;border-radius:12px;background:#f7f5f1;color:#68665f;font-size:12px;line-height:1.55}
+.saved-guide p{margin:0}
+.saved-guide button{flex:none;min-height:36px;padding:0 12px;border:1px solid #edd0c5;border-radius:999px;background:#fff;color:#c04a28;font:inherit;font-weight:650;cursor:pointer}
+.saved-tabs button{min-height:34px}
+
+/* ── 지도: 휠 확대 안내, 클러스터 핀 ───────────────────────────────────── */
+.map-wheel-hint{position:absolute;inset:0;z-index:20;display:flex;align-items:center;justify-content:center;background:rgba(26,26,25,.42);color:#fff;font-size:15px;font-weight:650;opacity:0;pointer-events:none;transition:opacity .2s}
+.kakao-map.show-wheel-hint .map-wheel-hint{opacity:1}
+.price-map-pin.map-cluster-pin{display:inline-flex;align-items:center;gap:6px;padding:5px 6px 5px 10px;font-size:12px}
+.price-map-pin.map-cluster-pin b{min-width:22px;padding:2px 6px;border-radius:999px;background:#fff;color:#315e4e;text-align:center}
+.map-selected-card{font-size:13px}
+
+/* ── 조회 결과 ─────────────────────────────────────────────────────────── */
+#welcome{display:none!important}
+.results-jump{display:none}
+.selected-complex-note{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;margin:0 0 12px;padding:10px 14px;border-radius:12px;background:#fdf0ec;color:#5b4a43;font-size:13px}
+.selected-complex-note strong{margin-right:4px;color:#c04a28}
+.selected-complex-note small{color:#8a6f63;font-size:12px}
+.selected-complex-note button{margin-left:auto;min-height:32px;padding:0 12px;border:1px solid #edd0c5;border-radius:999px;background:#fff;color:#c04a28;font:inherit;font-size:12px;font-weight:650;cursor:pointer}
+.selected-complex-note.hidden{display:none}
+
+/* 요약 카드: PC 4열(전월세 보기 시 3열), 범위 태그로 지역/선택 단지 구분 */
+.summary-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+.summary-grid:has(.rent-summary-card:not(.hidden)){grid-template-columns:repeat(3,minmax(0,1fr))}
+.summary-scope{display:inline-block;margin-bottom:6px;padding:2px 7px;border-radius:999px;background:#eef3f1;color:#4e6a62;font-size:11px;font-weight:600}
+.summary-scope.is-complex{background:#fdf0ec;color:#c04a28}
+.summary-card .summary-label{display:flex;align-items:center;gap:4px}
+
+/* 용어 도움말 */
+.term-help{position:relative;display:inline-grid;place-items:center;width:18px;height:18px;margin-left:2px;padding:0;border:1px solid #d9d6cf;border-radius:50%;background:#fff;color:#7a776f;font:600 11px/1 inherit;cursor:help;vertical-align:middle}
+.term-help:hover,.term-help:focus-visible{border-color:#d95d39;color:#c04a28;outline:none}
+.term-help::after{content:attr(data-tip);position:absolute;z-index:30;left:50%;bottom:calc(100% + 8px);width:max-content;max-width:240px;padding:8px 10px;transform:translateX(-50%);border-radius:8px;background:#1a1a19;color:#fff;font-size:12px;font-weight:400;line-height:1.5;text-align:left;white-space:normal;opacity:0;pointer-events:none;transition:opacity .15s}
+.term-help:hover::after,.term-help:focus::after{opacity:1}
+th .term-help{width:16px;height:16px;font-size:10px}
+
+/* 매매가 버튼(비용 계산) */
+.buyer-cost-trigger{display:inline-flex;flex-direction:column;align-items:flex-start;gap:2px;min-height:32px;text-decoration:none}
+.buyer-cost-trigger .buyer-cost-hint{margin:0;color:#c0623a;font-size:11px!important;font-weight:500}
+.trade-card-price .buyer-cost-trigger{align-items:flex-end}
+.trade-card-price .buyer-cost-trigger .buyer-cost-hint{display:block;margin:0;text-align:right}
+
+/* 맨 위로 */
+.back-to-top{position:fixed;right:18px;bottom:22px;z-index:40;width:46px;height:46px;border:1px solid var(--border-soft,#e6e4df);border-radius:50%;background:#fff;color:#1a1a19;font-size:20px;box-shadow:0 6px 20px rgba(26,26,25,.14);cursor:pointer;opacity:0;transform:translateY(10px);pointer-events:none;transition:opacity .2s,transform .2s}
+.back-to-top.visible{opacity:1;transform:none;pointer-events:auto}
+
+@media(max-width:980px){
+  .summary-grid,.summary-grid:has(.rent-summary-card:not(.hidden)){grid-template-columns:repeat(2,minmax(0,1fr))}
+  .dashboard-grid>.preview-panel{top:8px}
+}
+
+/* ── 모바일 ────────────────────────────────────────────────────────────── */
+@media(max-width:680px){
+  .intro{padding:18px 0 10px}
+  .intro h1{font-size:24px}
+  .intro-copy{font-size:13px}
+  .source-pill{font-size:11px}
+  .complex-lookup-option small{font-size:12px}
+
+  /* 터치 영역 최소 40px */
+  .quick-period{justify-content:flex-start;gap:6px}
+  .quick-period>span{flex-basis:100%;font-size:12px}
+  .quick-period button,.search-panel .quick-period button{min-height:40px;padding:0 14px;font-size:13px}
+  .field>span,.search-panel .field>span{font-size:12px}
+  .summary-scope{font-size:12px}
+  .saved-tabs button{min-height:40px;padding:0 10px;font-size:12px}
+  .curation-tabs button,.map-view-toggle button{min-height:40px;font-size:12px}
+  .popular-filters select,.sort-control select,.area-select select,.result-filters select{min-height:40px;font-size:14px}
+  .buyer-cost-trigger{min-height:40px;justify-content:center}
+  .checkbox-control{min-height:40px}
+  .table-bottom button{min-width:44px;min-height:40px}
+
+  /* 글자 크기 */
+  .summary-label,.summary-value span,.summary-card small,.complex-option small,.option-count,.household-count,
+  .legend,.chart-foot,.trade-card-meta,.trade-card-name small,.curation-list li small,.curation-heading p,
+  .ranking-main small,.ranking-meta,.map-heading span,.map-selected-card,.household-notice,.disclaimer,
+  .footer-main p,.footer-main>a,.footer-bottom,.updated,.result-filters p,.rent-status{font-size:12px}
+  .record-badge,.trade-change,.trade-card-badges .record-badge,.trade-card-badges .trade-change{font-size:12px}
+  .dashboard-label{margin:20px 0 10px}
+  .dashboard-label h2{font-size:18px}
+  .dashboard-grid>.preview-panel{position:static}
+  .kakao-map{height:46vh;min-height:320px}
+
+  /* 결과 바로가기: 상단 고정 */
+  .results-jump{position:sticky;top:0;z-index:25;display:flex;gap:6px;margin:0 -17px 12px;padding:8px 17px;overflow-x:auto;background:rgba(250,250,248,.96);backdrop-filter:blur(6px);border-bottom:1px solid var(--border-soft,#e6e4df);scrollbar-width:none}
+  .results-jump::-webkit-scrollbar{display:none}
+  .results-jump a,.results-jump button{flex:none;display:inline-flex;align-items:center;min-height:36px;padding:0 13px;border:1px solid var(--border-soft,#e6e4df);border-radius:999px;background:#fff;color:#3f3d39;font:inherit;font-size:13px;text-decoration:none;cursor:pointer}
+  .results-jump button{margin-left:auto;border-color:#edd0c5;color:#c04a28;font-weight:650}
+  #summaryGrid,#complexPanel,#trendCard,#transactionsCard{scroll-margin-top:64px}
+  .selected-complex-note button{margin-left:0;min-height:40px}
+  .back-to-top{right:14px;bottom:16px}
+  .term-help{width:22px;height:22px}
+  .term-help::after{left:auto;right:-8px;transform:none;max-width:220px}
+  .chart-foot{flex-direction:column;align-items:flex-start;gap:4px}
+}
+th .term-help::after{bottom:auto;top:calc(100% + 8px)}
+.map-basic-details:empty{display:none}
